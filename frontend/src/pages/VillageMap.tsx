@@ -7,14 +7,16 @@ import MapScene, { agentLabel, buildingLabel } from "../components/map/MapScene"
 import { PageHeader } from "../components/org";
 import { RobotAvatar, robotRoleFor } from "../components/robots";
 import { Button, ErrorBanner, cx } from "../components/ui";
-import { useIsMobile, usePolling } from "../hooks";
+import { useIsMobile } from "../hooks";
+import { useLive } from "../live";
 
 // Interactive Village Map. ONE level at a time: Village → Upazila → Union → Ward (its Office).
 // The level lives in the address (?level=&id=), so Back, reload and a shared link all work, and
 // the "List view" shows exactly the same data for keyboard and screen-reader use (?view=list).
-// It asks the server again every 10 seconds, and not at all while the tab is hidden.
+// It is live (D-UI-01): the level is asked again when the server hints that the structure, an
+// agent or a task changed — no timer.
 
-export const POLL_MS = 10_000;
+const MAP_TOPICS = ["org", "agents", "tasks"] as const;
 const LEVELS: MapLevel[] = ["village", "upazila", "union", "ward"];
 const LEVEL_NAMES: Record<MapLevel, string> = { village: "Village", upazila: "Upazila", union: "Union", ward: "Ward" };
 
@@ -106,7 +108,7 @@ function ListView({ view, onOpen }: { view: MapView; onOpen: (target: MapTarget)
   );
 }
 
-export default function VillageMap({ pollMs = POLL_MS }: { pollMs?: number }) {
+export default function VillageMap() {
   const [searchParams, setSearchParams] = useSearchParams();
   const wanted = searchParams.get("level") as MapLevel | null;
   const level: MapLevel = wanted && LEVELS.includes(wanted) ? wanted : "village";
@@ -121,7 +123,8 @@ export default function VillageMap({ pollMs = POLL_MS }: { pollMs?: number }) {
   const current = useRef(key);
   current.current = key;
 
-  usePolling(
+  useLive(
+    MAP_TOPICS,
     async () => {
       const asked = key;
       if (level !== "village" && id === null) {
@@ -140,7 +143,6 @@ export default function VillageMap({ pollMs = POLL_MS }: { pollMs?: number }) {
         else setError(errorMessage(cause, "Could not load the map."));
       }
     },
-    pollMs,
     key,
   );
 
@@ -233,7 +235,7 @@ export default function VillageMap({ pollMs = POLL_MS }: { pollMs?: number }) {
                 })}
               </ol>
             </nav>
-            <p className="font-mono text-[11px] text-mist-500" data-testid="map-summary">
+            <p className="font-mono text-[11px] text-mist-500 mobile:w-full" data-testid="map-summary">
               {LEVEL_NAMES[view.level]} · {plural(view.agent_count, "agent")} · {plural(view.active_tasks, "active task")}
               {stale ? " · loading…" : ""}
             </p>

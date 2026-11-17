@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 
 import type { MapAgent, MapBuilding, MapTarget, MapView } from "../../api";
 import { ACTIVITY_TEXT, RobotFigure, robotRoleFor } from "../robots";
-import { fitText, gridLayout, ringLayout, type Point } from "./layout";
+import { fitLabel, gridLayout, labelWidth, ringLayout, type FittedLabel, type Point } from "./layout";
 
 // The village as a small town, drawn in SVG: buildings with a front, a side and a roof (a simple
 // isometric look), roads, a plaza, gardens and signs. ONE level is drawn at a time. Positions come
@@ -19,6 +19,7 @@ const STATUS_FILL: Record<MapAgent["activity"], string> = {
 // Upazila buildings take their colour from their POSITION in the village's order.
 const PALETTE = ["var(--color-river-400)", "var(--color-paddy-400)", "var(--color-lantern-300)", "var(--color-clay-300)", "var(--color-mist-300)", "var(--color-river-300)"];
 const DEPTH = 14; // how far the side of a building goes back
+const WORKSPACE_TEXT = 150; // px for an agent's name and role under its desk
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -84,16 +85,53 @@ function MapRobot({ agent, x, y, size }: { agent: MapAgent; x: number; y: number
   );
 }
 
-function Sign({ x, y, title, sub, width }: { x: number; y: number; title: string; sub: string; width: number }) {
+const SIGN_FONT = 11.5;
+const SIGN_LINE = 13; // px from one line of a name to the next
+const SIGN_PADDING = 6;
+
+/** A name that is never cut off: one line, or two, or smaller (see `fitLabel`). `y` is the
+    baseline of the first line. The full name is in the title of the group around it. */
+function Name({ x, y, label, testId }: { x: number; y: number; label: FittedLabel; testId?: string }) {
+  return (
+    <text x={x} y={y} textAnchor="middle" fontSize={label.fontSize} fontWeight="600" fill="var(--color-mist-50)" data-testid={testId} data-lines={label.lines.length}>
+      {label.lines.map((line, index) => (
+        <tspan key={index} x={x} dy={index === 0 ? 0 : SIGN_LINE}>
+          {line}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
+interface SignLayout {
+  width: number;
+  label: FittedLabel;
+}
+
+/**
+ * How the sign of a building is laid out. It has its usual width; a name that does not fit on
+ * two lines at full size may make the sign wider — up to `maxWidth` (the building's cell in a
+ * row of buildings) — before the name is made smaller.
+ */
+function signFor(building: MapBuilding, scale: number, maxWidth = 0): SignLayout {
+  const usual = Math.max(72, Math.min(SIZES[building.type].w * scale + 46, 168 * Math.max(scale, 0.86)));
+  const label = fitLabel(building.name, usual - 2 * SIGN_PADDING, SIGN_FONT);
+  if (maxWidth <= usual || (!label.cut && label.fontSize === SIGN_FONT)) return { width: usual, label };
+  const width = Math.min(maxWidth, Math.max(usual, labelWidth(building.name, SIGN_FONT) + 2 * SIGN_PADDING));
+  return { width, label: fitLabel(building.name, width - 2 * SIGN_PADDING, SIGN_FONT) };
+}
+
+/** The sign in front of a building: its whole name (on two lines if it is long) and a count. */
+function Sign({ x, y, layout, sub, testId }: { x: number; y: number; layout: SignLayout; sub: string; testId?: string }) {
+  const { width, label } = layout;
+  const extra = (label.lines.length - 1) * SIGN_LINE;
   return (
     <g aria-hidden="true">
       <path d={`M${x} ${y - 6}v6`} stroke="var(--color-night-500)" strokeWidth="2" />
-      <rect x={x - width / 2} y={y} width={width} height={sub ? 32 : 20} rx="5" fill="var(--color-night-900)" stroke="var(--color-night-600)" />
-      <text x={x} y={y + 14} textAnchor="middle" fontSize="11.5" fontWeight="600" fill="var(--color-mist-50)">
-        {title}
-      </text>
+      <rect x={x - width / 2} y={y} width={width} height={(sub ? 32 : 20) + extra} rx="5" fill="var(--color-night-900)" stroke="var(--color-night-600)" />
+      <Name x={x} y={y + 14} label={label} testId={testId} />
       {sub && (
-        <text x={x} y={y + 26} textAnchor="middle" fontSize="9.5" fill="var(--color-mist-400)">
+        <text x={x} y={y + 26 + extra} textAnchor="middle" fontSize="9.5" fill="var(--color-mist-400)">
           {sub}
         </text>
       )}
@@ -114,9 +152,11 @@ interface BuildingProps {
   scale: number;
   accent: string;
   onOpen: (target: MapTarget) => void;
+  /** The widest its sign may become (a row of buildings: its cell). */
+  maxSign?: number;
 }
 
-function Building({ building, at, scale, accent, onOpen }: BuildingProps) {
+function Building({ building, at, scale, accent, onOpen, maxSign = 0 }: BuildingProps) {
   const w = SIZES[building.type].w * scale;
   const h = SIZES[building.type].h * scale;
   const d = DEPTH * scale;
@@ -186,8 +226,7 @@ function Building({ building, at, scale, accent, onOpen }: BuildingProps) {
     </>
   );
   const sub = `${building.child_count} ${building.child_count === 1 ? building.child_label.replace(/s$/, "") : building.child_label}`;
-  const signWidth = Math.max(72, Math.min(w + 46, 168 * Math.max(scale, 0.86)));
-  const sign = <Sign x={at.x} y={at.y + 12 + 26 * scale} title={fitText(building.name, Math.floor(signWidth / 6.3))} sub={sub} width={signWidth} />;
+  const sign = <Sign x={at.x} y={at.y + 12 + 26 * scale} layout={signFor(building, scale, maxSign)} sub={sub} testId={`map-sign-${building.type}-${building.id}`} />;
   const label = buildingLabel(building);
   const box = { x: left - 8, y: roofTop - (building.type === "central" ? 50 * scale : 6), width: w + d + 16, height: at.y - roofTop + (building.type === "central" ? 50 * scale : 6) + 8 };
   const robot = 26 * Math.max(scale, 0.85);
@@ -325,9 +364,10 @@ export default function MapScene({ view, portrait, onOpen }: SceneProps) {
           <path d={`M14 78h${width - 28}`} stroke="var(--color-night-600)" />
           <rect x={width / 2 - 28} y={height - 24} width="56" height="8" rx="2" fill="var(--color-night-900)" stroke="var(--color-paddy-500)" strokeOpacity="0.5" />
         </g>
-        <text x={width / 2} y="65" textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--color-mist-50)">
-          {fitText(view.office_name ?? view.name, portrait ? 40 : 80)}
-        </text>
+        <g aria-hidden="true">
+          <title>{view.office_name ?? view.name}</title>
+          <Name x={width / 2} y={65} label={fitLabel(view.office_name ?? view.name, width - 60, 13, 1)} testId="map-office-name" />
+        </g>
         {view.agents.length === 0 && <EmptyNote x={width / 2} y={height / 2 + 10} lines={EMPTY_TEXT.ward} />}
         {view.agents.map((agent, index) => {
           const at = layout.slots[index]!;
@@ -337,11 +377,9 @@ export default function MapScene({ view, portrait, onOpen }: SceneProps) {
                 <rect x={at.x - 44} y={at.y - 30} width="88" height="12" rx="3" fill="var(--color-night-600)" />
                 <path d={`M${at.x - 38} ${at.y - 18}v16M${at.x + 38} ${at.y - 18}v16`} stroke="var(--color-night-600)" strokeWidth="4" />
                 <rect x={at.x + 12} y={at.y - 46} width="24" height="16" rx="2" fill="var(--color-night-900)" stroke={STATUS_FILL[agent.activity]} />
-                <text x={at.x} y={at.y + 12} textAnchor="middle" fontSize="11.5" fontWeight="600" fill="var(--color-mist-50)">
-                  {fitText(agent.name, 22)}
-                </text>
-                <text x={at.x} y={at.y + 25} textAnchor="middle" fontSize="9.5" fill="var(--color-mist-400)">
-                  {fitText(agent.role, 30)}
+                <Name x={at.x} y={at.y + 12} label={fitLabel(agent.name, WORKSPACE_TEXT, 11.5, 1)} />
+                <text x={at.x} y={at.y + 25} textAnchor="middle" fontSize={fitLabel(agent.role, WORKSPACE_TEXT, 9.5, 1).fontSize} fill="var(--color-mist-400)">
+                  {fitLabel(agent.role, WORKSPACE_TEXT, 9.5, 1).lines[0]}
                 </text>
                 <text x={at.x} y={at.y + 38} textAnchor="middle" fontSize="9.5" fontWeight="600" fill={STATUS_FILL[agent.activity]}>
                   {agent.activity}
@@ -355,7 +393,10 @@ export default function MapScene({ view, portrait, onOpen }: SceneProps) {
       </>
     );
   } else {
-    const layout = gridLayout(view.buildings.length, portrait, portrait ? 150 : 170, 70);
+    // a row with a two-line sign needs a little more room above the next row's roofs
+    const maxSign = gridLayout(view.buildings.length, portrait).cell.width - 12; // a sign stays inside its cell
+    const tall = view.buildings.some((building) => signFor(building, scale, maxSign).label.lines.length > 1) ? SIGN_LINE + 1 : 0;
+    const layout = gridLayout(view.buildings.length, portrait, (portrait ? 150 : 170) + tall, 70);
     ({ width, height } = layout);
     height = Math.max(height, 300);
     const rowY = Array.from(new Set(layout.slots.map((slot) => slot.y)));
@@ -372,7 +413,7 @@ export default function MapScene({ view, portrait, onOpen }: SceneProps) {
         ))}
         {view.buildings.length === 0 && <EmptyNote x={width / 2} y={height / 2} lines={EMPTY_TEXT[view.level]} />}
         {view.buildings.map((building, index) => (
-          <Building key={building.id} building={building} at={{ x: layout.slots[index]!.x, y: layout.slots[index]!.y - 30 }} scale={scale} accent={accent} onOpen={onOpen} />
+          <Building key={building.id} building={building} at={{ x: layout.slots[index]!.x, y: layout.slots[index]!.y - 30 }} scale={scale} accent={accent} onOpen={onOpen} maxSign={maxSign} />
         ))}
       </>
     );

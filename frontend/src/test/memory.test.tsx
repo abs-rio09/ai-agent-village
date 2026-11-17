@@ -100,7 +100,7 @@ function renderSchedules() {
   render(
     <MemoryRouter initialEntries={["/schedules"]}>
       <Routes>
-        <Route path="/schedules" element={<Schedules timezone="Asia/Dhaka" pollMs={60_000} />} />
+        <Route path="/schedules" element={<Schedules timezone="Asia/Dhaka" />} />
         <Route path="/tasks" element={<p>task center</p>} />
         <Route path="/agents/profile" element={<p>agent profile</p>} />
       </Routes>
@@ -366,7 +366,7 @@ describe("Task Center and scheduled tasks", () => {
     render(
       <MemoryRouter initialEntries={["/tasks?id=14"]}>
         <Routes>
-          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" pollMs={60_000} />} />
+          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" />} />
         </Routes>
       </MemoryRouter>,
     );

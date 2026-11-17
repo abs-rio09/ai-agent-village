@@ -20,3 +20,7 @@ coverage/
 .coverage
 .playwright-mcp/
 .DS_Store
+
+# Local tool folders of the owner (Jupyter / Anaconda) — not part of the project
+.ipynb_checkpoints/
+anaconda_projects/

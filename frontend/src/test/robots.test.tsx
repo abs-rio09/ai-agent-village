@@ -156,7 +156,7 @@ describe("robots on the pages", () => {
     render(
       <MemoryRouter initialEntries={["/tasks?id=11"]}>
         <Routes>
-          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" pollMs={60_000} />} />
+          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" />} />
         </Routes>
       </MemoryRouter>,
     );

@@ -4,9 +4,9 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MapAgent, MapBuilding, MapView } from "../api";
-import { fitText, gridColumns, gridLayout, ringLayout, type Point } from "../components/map/layout";
+import { fitLabel, fitText, gridColumns, gridLayout, ringLayout, type Point } from "../components/map/layout";
 import VillageMap from "../pages/VillageMap";
-import { mockFetch } from "./helpers";
+import { MockEventSource, mockFetch } from "./helpers";
 
 type Routes = Parameters<typeof mockFetch>[0];
 
@@ -63,17 +63,27 @@ function Where() {
   return <p data-testid="where">{location.pathname + location.search}</p>;
 }
 
-function renderMap(path = "/map", pollMs = 60_000) {
+function renderMap(path = "/map") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Where />
       <Routes>
-        <Route path="/map" element={<VillageMap pollMs={pollMs} />} />
+        <Route path="/map" element={<VillageMap />} />
         <Route path="/agents/profile" element={<p>agent profile</p>} />
       </Routes>
     </MemoryRouter>,
   );
   return userEvent.setup();
+}
+
+function renderMapOnly(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/map" element={<VillageMap />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 }
 
 function setViewport(width: number) {
@@ -141,7 +151,38 @@ describe("map layout (computed from counts)", () => {
     expect(gridLayout(5, false).slots.slice(3).map((slot) => slot.y)).toEqual([gridLayout(5, false).slots[3]!.y, gridLayout(5, false).slots[3]!.y]);
   });
 
-  it("shortens long names for a sign", () => {
+  it("lays a long name out on two lines, or smaller, instead of cutting it", () => {
+    // a sign of an Upazila is 154 units wide, 142 of them for the name, at 11.5 px
+    expect(fitLabel("Study Upazila", 142, 11.5)).toEqual({ lines: ["Study Upazila"], fontSize: 11.5, cut: false });
+    expect(fitLabel("Personal Management Upazila", 142, 11.5)).toEqual({ lines: ["Personal", "Management Upazila"], fontSize: 11.5, cut: false });
+    expect(fitLabel("Career & Job Preparation Upazila", 142, 11.5)).toEqual({ lines: ["Career & Job", "Preparation Upazila"], fontSize: 11.5, cut: false });
+    // the narrower sign of a phone-sized map: still the whole name
+    for (const name of ["Personal Management Upazila", "Career & Job Preparation Upazila"]) {
+      const phone = fitLabel(name, 114, 11.5);
+      expect(phone.cut).toBe(false);
+      expect(phone.lines.join(" ")).toBe(name);
+      expect(phone.fontSize).toBeGreaterThanOrEqual(11.5 * 0.72);
+    }
+    // one line only (a name plate): it gets smaller instead
+    const plate = fitLabel("Customer Support and Sales Office", 220, 13, 1);
+    expect(plate.lines).toEqual(["Customer Support and Sales Office"]);
+    expect(plate.fontSize).toBeLessThan(13);
+    expect(plate.cut).toBe(false);
+    // a single very long word cannot wrap: smaller
+    expect(fitLabel("Internationalisation", 100, 11.5)).toMatchObject({ lines: ["Internationalisation"], cut: false });
+    // every line fits the width it was given (0.58 em per character, the safe side)
+    for (const [name, width] of [["Personal Management Upazila", 142], ["Career & Job Preparation Upazila", 114], ["Ward 12: Entrance Examination Practice", 126]] as const) {
+      const label = fitLabel(name, width, 11.5);
+      for (const line of label.lines) expect(line.length * label.fontSize * 0.58).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it("cuts a name only when two small lines are still not enough", () => {
+    const name = "The Department of Extremely Long and Detailed Names for Testing What a Sign Does";
+    const label = fitLabel(name, 142, 11.5);
+    expect(label.cut).toBe(true);
+    expect(label.lines).toHaveLength(2);
+    expect(label.lines.every((line) => line.endsWith("…") || name.includes(line))).toBe(true);
     expect(fitText("Study Upazila", 20)).toBe("Study Upazila");
     expect(fitText("Career & Job Preparation Upazila", 16)).toBe("Career & Job Pr…");
   });
@@ -298,19 +339,103 @@ describe("Interactive Village Map", () => {
     await waitFor(() => expect(screen.getByTestId("map-scene")).toHaveAttribute("data-level", "village"));
   });
 
-  it("refreshes on its own and stops while the tab is hidden", async () => {
+  it.each([
+    ["a desktop", 1280],
+    ["a phone", 390],
+  ])("shows long Upazila names whole on %s: two lines on the sign, the full name in the title", async (_name, width) => {
+    setViewport(width);
+    const personal = building({ id: 3, name: "Personal Management Upazila", target: { level: "upazila", id: 3 } });
+    const career = building({ id: 4, name: "Career & Job Preparation Upazila", target: { level: "upazila", id: 4 } });
+    mockFetch({ "GET /api/map?level=village": { body: { ...VILLAGE, buildings: [CENTRAL, STUDY, personal, career] } } });
+    renderMap();
+    await screen.findByTestId("map-scene");
+
+    for (const [id, name] of [[3, "Personal Management Upazila"], [4, "Career & Job Preparation Upazila"]] as const) {
+      const sign = screen.getByTestId(`map-sign-upazila-${id}`);
+      const lines = [...sign.querySelectorAll("tspan")].map((line) => line.textContent);
+      expect(lines).toHaveLength(2);
+      expect(lines.join(" ")).toBe(name); // nothing is cut off…
+      expect(sign.textContent).not.toContain("…");
+      const control = screen.getByTestId(`map-open-upazila-${id}`);
+      expect(control.querySelector("title")?.textContent).toMatch(new RegExp(`^${name.replace("&", "&")}: `)); // …and the tooltip has it too
+    }
+    const short = screen.getByTestId("map-sign-upazila-1");
+    expect(short.querySelectorAll("tspan")).toHaveLength(1);
+    expect(short).toHaveTextContent("Study Upazila");
+  });
+
+  it("gives a row of buildings more room when a sign needs two lines", async () => {
+    const short = { ...UPAZILA, buildings: UPAZILA.buildings.map((item, index) => ({ ...item, name: `Union ${index + 1}` })) };
+    const long = { ...short, buildings: short.buildings.map((item, index) => (index === 0 ? { ...item, name: "Examination and Admission Preparation" } : item)) };
+    const routes: Routes = { ...ROUTES, "GET /api/map?level=upazila&id=1": { body: short } };
+    mockFetch(routes);
+    const view = renderMapOnly("/map?level=upazila&id=1");
+    const before = Number((await screen.findByTestId("map-scene")).getAttribute("viewBox")!.split(" ")[3]);
+    view.unmount();
+
+    routes["GET /api/map?level=upazila&id=1"] = { body: long };
+    renderMapOnly("/map?level=upazila&id=1");
+    const scene = await screen.findByTestId("map-scene");
+    const first = long.buildings[0]!;
+    expect(within(scene).getByTestId(`map-sign-${first.type}-${first.id}`).querySelectorAll("tspan")).toHaveLength(2);
+    expect(Number(scene.getAttribute("viewBox")!.split(" ")[3])).toBeGreaterThan(before);
+  });
+
+  it.each([
+    ["a desktop", 1280],
+    ["a phone", 390],
+  ])("widens the sign of a long Ward name inside its cell on %s instead of cutting it", async (_name, width) => {
+    setViewport(width);
+    const name = "Ward 3: Entrance Examination Practice and Mock Tests";
+    const long = building({ id: 199, type: "ward", name, detail: "", child_count: 0, child_label: "Agents", target: { level: "ward", id: 199 } });
+    const plain = building({ id: 198, type: "ward", name: "Ward 2", detail: "", child_count: 0, child_label: "Agents", target: { level: "ward", id: 198 } });
+    mockFetch({ "GET /api/map?level=union&id=11": { body: { ...UNION, buildings: [plain, long] } } });
+    renderMapOnly("/map?level=union&id=11");
+    const scene = await screen.findByTestId("map-scene");
+    const sign = within(scene).getByTestId("map-sign-ward-199");
+    expect([...sign.querySelectorAll("tspan")].map((line) => line.textContent).join(" ")).toBe(name);
+    const plate = (id: number) => Number(within(scene).getByTestId(`map-sign-ward-${id}`).previousElementSibling!.getAttribute("width"));
+    expect(plate(199)).toBeGreaterThan(plate(198)); // wider than a sign that does not need it
+    const mapWidth = Number(scene.getAttribute("viewBox")!.split(" ")[2]);
+    expect(plate(199)).toBeLessThanOrEqual(mapWidth / 2 - 12); // and still inside its own cell (two buildings in a row)
+  });
+
+  it("names a Ward that has no name of its own by its number only", async () => {
+    // the server sends "Ward 10" for such a ward (not "Ward 10: Ward 10"); the map shows it as it is
+    const plain = building({ id: 199, type: "ward", name: "Ward 10", detail: "Office 10", child_count: 0, child_label: "Agents", target: { level: "ward", id: 199 } });
+    mockFetch({ ...ROUTES, "GET /api/map?level=union&id=11": { body: { ...UNION, buildings: [...UNION.buildings, plain] } } });
+    renderMap("/map?level=union&id=11");
+    await screen.findByTestId("map-scene");
+    expect(screen.getByTestId("map-sign-ward-199")).toHaveTextContent(/^Ward 10$/);
+    expect(screen.getByRole("link", { name: /^Ward 10: 0 Agents, / })).toBeInTheDocument();
+  });
+
+  it("redraws on a hint about the structure, agents or tasks — and on nothing else", async () => {
     const routes: Routes = { ...ROUTES };
     const { callsTo } = mockFetch(routes);
-    renderMap("/map", 30);
+    renderMap("/map");
     await screen.findByTestId("map-scene");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(callsTo("GET /api/map?level=village")).toHaveLength(1); // no timer
+
     routes["GET /api/map?level=village"] = { body: { ...VILLAGE, buildings: [CENTRAL, { ...STUDY, active_tasks: 4 }, BUSINESS] } };
+    act(() => MockEventSource.hint("tasks"));
     expect(await screen.findByTestId("map-tasks-upazila-1")).toHaveTextContent("4"); // new numbers without a reload
+    for (const topic of ["org", "agents"]) {
+      const before = callsTo("GET /api/map?level=village").length;
+      act(() => MockEventSource.hint(topic));
+      await waitFor(() => expect(callsTo("GET /api/map?level=village")).toHaveLength(before + 1));
+    }
+    const asked = callsTo("GET /api/map?level=village").length;
+    act(() => MockEventSource.hint("approvals"));
+    act(() => MockEventSource.hint("activity"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(callsTo("GET /api/map?level=village")).toHaveLength(asked);
 
     setVisibility("hidden");
-    const asked = callsTo("GET /api/map?level=village").length;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(callsTo("GET /api/map?level=village")).toHaveLength(asked);
+    expect(MockEventSource.active).toHaveLength(0); // no stream while the tab is hidden
     setVisibility("visible");
-    await waitFor(() => expect(callsTo("GET /api/map?level=village").length).toBeGreaterThan(asked));
+    await waitFor(() => expect(callsTo("GET /api/map?level=village")).toHaveLength(asked + 1)); // back: asks at once
+    expect(MockEventSource.active).toHaveLength(1);
   });
 });

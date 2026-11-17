@@ -101,6 +101,11 @@ def recent_activity(limit: int = Query(default=20, ge=1, le=100), db: Session = 
             .where(real, Task.completed_at.is_not(None), Task.status.in_((SUCCEEDED, FAILED, CANCELLED)))
             .order_by(Task.completed_at.desc())
             .limit(limit)
+            # A task may finish between the query above and this one. The session already holds
+            # that task as it was (RUNNING, no completed_at) and would hand the old object back:
+            # take the row as it is NOW. (Found when the Overview began to ask at the very
+            # moment something changes — DEV-M5-FIX-01.)
+            .execution_options(populate_existing=True)
         ).scalars()
     )
     agent_ids = {task.assigned_agent_id for task in (*created, *finished) if task.assigned_agent_id is not None}

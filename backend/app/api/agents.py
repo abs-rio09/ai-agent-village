@@ -250,7 +250,7 @@ def agents_with_history(db: Session, agent_ids: list[int]) -> set[int]:
 
 def location_of(office: Office, ward: Ward | None, union: UnionUnit | None, upazila: Upazila | None) -> AgentLocation:
     if ward is not None and union is not None and upazila is not None:
-        path = PATH_SEPARATOR.join([upazila.name, union.name, f"Ward {ward.number}: {ward.name}"])
+        path = PATH_SEPARATOR.join([upazila.name, union.name, ward.label])
     else:
         path = office.name  # the Central Administration office has no ward
     return AgentLocation(

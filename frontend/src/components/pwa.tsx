@@ -4,6 +4,7 @@
 import { Download, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useLiveFailures, useLiveStatus } from "../live";
 import { applyUpdate, useInstallPrompt, useUpdateWaiting } from "../pwa";
 import { Button, cx } from "./ui";
 
@@ -12,14 +13,24 @@ export const HEALTH_CHECK_MS = 30_000;
 type Connection = "checking" | "online" | "offline";
 
 /**
- * Online / Offline in the header. "Online" means the village server answered /api/health;
- * the browser merely having a network is not enough. It checks at once and then every 30 s,
- * but only while the app is visible — a hidden tab or a phone in the pocket asks nothing.
+ * Online / Offline in the header. "Online" means the village server answers; the browser merely
+ * having a network is not enough.
+ *
+ * While the live stream (GET /api/events) is open, that IS the proof and nothing is asked. Only
+ * without the stream it asks /api/health: at once, after every failed attempt to open the stream
+ * again (so "Offline" shows within a second or two), and every 30 s — and only while the app is
+ * visible: a hidden tab or a phone in the pocket asks nothing.
  */
 export function ConnectionIndicator({ intervalMs = HEALTH_CHECK_MS }: { intervalMs?: number }) {
   const [state, setState] = useState<Connection>("checking");
+  const streamOpen = useLiveStatus() === "live";
+  const streamFailures = useLiveFailures();
 
   useEffect(() => {
+    if (streamOpen) {
+      setState("online");
+      return;
+    }
     let timer: number | undefined;
     let stopped = false;
 
@@ -66,7 +77,7 @@ export function ConnectionIndicator({ intervalMs = HEALTH_CHECK_MS }: { interval
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [intervalMs]);
+  }, [intervalMs, streamOpen, streamFailures]);
 
   const label = state === "online" ? "Online" : state === "offline" ? "Offline" : "Checking";
   return (

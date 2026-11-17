@@ -185,6 +185,13 @@ class Ward(Timestamps, Base):
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     responsibility: Mapped[str] = mapped_column(String(200), nullable=False, default="")
 
+    @property
+    def label(self) -> str:
+        """"Ward 3: Revision" — but only "Ward 3" for a ward that was never given a name of its
+        own (its name is then "Ward 3" too, and "Ward 3: Ward 3" says nothing)."""
+        number = f"Ward {self.number}"
+        return number if " ".join(self.name.split()).casefold() == number.casefold() else f"{number}: {self.name}"
+
 
 class Office(Timestamps, Base):
     """One office per ward (kind='ward') plus the single Central Administration (kind='central')."""

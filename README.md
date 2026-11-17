@@ -103,8 +103,12 @@ known issues.
 
 - **Village Overview**: ten live numbers — Upazilas, Unions, Wards, Offices, agents, active agents,
   running, completed and failed tasks, pending approvals — each an SQL count, each a link, plus a
-  Recent Activity feed built from the audit log and the tasks. It refreshes every 10 seconds and
-  stops asking while the tab is hidden.
+  Recent Activity feed built from the audit log and the tasks.
+- **Live updates**: the Overview, the robots, the Task Center, the Approval Center and the map
+  change the moment something happens — no reload, no waiting. The server pushes small "changed"
+  hints over one Server-Sent-Events stream (`GET /api/events`, hints only, never data) and the
+  page asks again. If the stream drops the page says "reconnecting…", checks every 30 seconds and
+  reconnects by itself. A hidden tab holds no connection.
 - **Robot avatars**: every agent is a small SVG robot dressed for its role (manager, helper,
   wellness assistant, technician, researcher, sales) with a ring and a dot for what it is doing —
   working, idle, waiting for your approval, offline — and the number of its current task. The
@@ -267,8 +271,8 @@ cd frontend && npm test              # frontend (Vitest, runs once)
 cd frontend && npm run build         # type-check + production build
 ```
 
-Current results (M5): **pytest 418 passed, 1 skipped** (the skipped test needs
-`shellcheck`) and **Vitest 180 passed**. Tests never touch the real database or
+Current results (M5 + live updates): **pytest 437 passed, 1 skipped** (the skipped test needs
+`shellcheck`) and **Vitest 205 passed**. Tests never touch the real database or
 `data/.env`. The GitHub Actions workflow in [`ci.yml`](.github/workflows/ci.yml) runs both suites
 and the build on every push and pull request.
 

@@ -99,5 +99,48 @@ The later sections record choices made while building; they can be changed, but 
 - **Map and avatars are hand-made SVG.** No images, no CDN, no map, game or 3D library.
 - **The level is in the address** (`/map?level=&id=`, `&view=list`), shared by the map and its
   list view, so Back, reload and links work.
-- **Refresh is polling** (10 s) through one hook that stops while the tab is hidden. No WebSockets.
+- ~~Refresh is polling (10 s)~~ — replaced by **D-UI-01** below: pages are live over SSE.
 - **Animations are CSS only**, so the global `prefers-reduced-motion` rule stops all of them.
+
+## Live updates (DEV-M5-FIX-01)
+
+**D-UI-01 — Pages are live: the server pushes "changed" hints over SSE, the page asks again.**
+Decided by the owner on 2026-11-17 ("no delay"); it replaces the 10 s polling of M5.
+
+- **`GET /api/events`** is a `text/event-stream`. Login is required like everywhere under `/api`.
+  No WebSockets, no new dependency, no migration.
+- **Hints only, never data.** An event is `{"topic": "tasks" | "approvals" | "agents" | "org" |
+  "activity"}`. A page that shows that topic asks the normal API again, so every permission
+  check stays in one place and nothing private is ever on the stream.
+- **Publishing is automatic and happens after the commit** (`backend/app/live.py`): listeners on
+  the SQLAlchemy `Session` note which tables a session wrote and publish the matching topics
+  after `commit` — never for a rollback. That covers the API, the task worker and the
+  APScheduler jobs without a publish call at every commit; threads hand over to the event loop
+  with `loop.call_soon_threadsafe`. **A new table that a page shows needs one line in
+  `live.TABLE_TOPICS`.**
+- **Bursts are coalesced:** at most one hint per topic per 250 ms — the first at once, the rest
+  as ONE trailing hint, so the last change is never lost. A slow browser never has a topic
+  queued twice.
+- **Heartbeat** comment every 15 s. At each heartbeat the session is checked again: a logged-out
+  or expired session loses its stream. The queue is removed when the browser disconnects.
+- **At most 20 open streams**; one more gets 503. A stream holds no database connection.
+- **Stopping:** uvicorn waits for open requests, and a stream never ends by itself, so
+  `./village stop` ends the streams first; a 5 s graceful-shutdown limit is the safety net.
+- **Frontend: ONE `EventSource` for the whole app** (`frontend/src/live.ts`; pages use
+  `useLive(topics, refetch)`).
+  - Open only while the tab is visible and a page listens. A hidden tab closes it — a browser
+    allows only about six connections per site — and asks again the moment it is visible.
+  - If the stream drops: reconnect after 1, 2, 5, then every 10 s. Meanwhile every page asks
+    every 30 s (the only polling left), and once more when the stream is back.
+  - While the stream is open there is **no data timer at all**. The header's Online / Offline
+    takes the open stream as proof and asks `/api/health` only while the stream is down.
+  - A "live" indicator must be truthful: it says "live" only while the stream is open.
+- **Who listens to what:** Overview — all five; Agent Management, Agent Profile — agents, tasks,
+  org; Task Center — tasks, approvals; Approval Center and the badge — approvals; Map — org,
+  agents, tasks; Schedules — tasks.
+- **The task worker is woken by a commit** that touches tasks or approvals instead of waiting
+  for its 0.5 s poll (the poll stays as the safety net).
+- **The service worker never handles `/api`** (unchanged), so the stream is never cached.
+- **Map names are never cut** if two lines or a smaller size can show them whole
+  (`fitLabel` in `components/map/layout.ts`); the full name is always in the title. A Ward whose
+  name is just its number is labelled "Ward 3", not "Ward 3: Ward 3" (`Ward.label`).

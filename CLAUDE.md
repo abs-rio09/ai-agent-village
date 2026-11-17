@@ -26,7 +26,8 @@ backend/app/            main.py (app + runner), config.py (settings), db.py (eng
                         models.py, security.py, dbcheck.py, api/ (one router module per area),
                         tools/ (tool registry; check_tool_use + call_tool are the ONLY way to run a
                         tool), approvals.py, audit.py (append-only), memory.py (scope rules),
-                        scheduler.py (APScheduler; jobs only create tasks), task_runner.py (the queue)
+                        scheduler.py (APScheduler; jobs only create tasks), task_runner.py (the queue),
+                        live.py (SSE hints for GET /api/events; publishes after every commit)
 backend/alembic/        env.py uses app settings + Base.metadata; versions/ hand-written migrations
 backend/tests/          pytest; conftest.py gives every test a temp DB + temp .env
 frontend/               Vite + React app; `npm run build` → frontend/dist (served by FastAPI)
@@ -47,6 +48,9 @@ PROGRESS.md             honest status log — update it every session
 - Never rebuild the `task` table in a migration (no `batch_alter_table("task")`): dropping it
   cascades to messages and approvals. Add columns with `op.add_column`, drop with `ALTER TABLE`.
 - `audit_log` is append-only (triggers). Never write an UPDATE/DELETE for it.
+- Pages are live (D-UI-01): they refresh with `useLive(topics, refetch)` from
+  `frontend/src/live.ts`, never with their own timer. A new table that a page shows needs a line
+  in `backend/app/live.py` `TABLE_TOPICS`. The stream carries hints only, never data.
 
 ## Tests
 ```bash

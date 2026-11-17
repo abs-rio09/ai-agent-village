@@ -54,6 +54,67 @@ export function mockFetch(routes: Record<string, MockRoute>) {
   return { fetchMock, calls, callsTo: (key: string) => calls.filter((call) => call.key === key) };
 }
 
+/**
+ * A stand-in for the browser's EventSource (GET /api/events). It opens by itself in the next
+ * tick unless `autoOpen` is false. The static helpers act on the newest stream that is still open.
+ */
+export class MockEventSource {
+  static instances: MockEventSource[] = [];
+  static autoOpen = true;
+
+  static reset(): void {
+    MockEventSource.instances = [];
+    MockEventSource.autoOpen = true;
+  }
+  /** Streams that were opened and not closed. The app must never hold more than one. */
+  static get active(): MockEventSource[] {
+    return MockEventSource.instances.filter((stream) => !stream.closed);
+  }
+  static get current(): MockEventSource {
+    const stream = MockEventSource.active.at(-1);
+    if (!stream) throw new Error("No open EventSource");
+    return stream;
+  }
+  /** The server says: this topic changed. */
+  static hint(topic: string): void {
+    MockEventSource.current.hint(topic);
+  }
+  /** The connection drops (or the server refuses it). */
+  static fail(): void {
+    MockEventSource.current.fail();
+  }
+
+  readonly url: string;
+  closed = false;
+  opened = false;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(url: string | URL) {
+    this.url = String(url);
+    MockEventSource.instances.push(this);
+    if (MockEventSource.autoOpen) queueMicrotask(() => this.open());
+  }
+  open(): void {
+    if (this.closed || this.opened) return;
+    this.opened = true;
+    this.onopen?.(new Event("open"));
+  }
+  hint(topic: string): void {
+    this.send(JSON.stringify({ topic }));
+  }
+  send(data: string): void {
+    if (!this.closed) this.onmessage?.(new MessageEvent("message", { data }));
+  }
+  fail(): void {
+    if (!this.closed) this.onerror?.(new Event("error"));
+  }
+  close(): void {
+    this.closed = true;
+  }
+}
+
 export const VILLAGE: Village = {
   id: 1,
   name: "Shantipur",

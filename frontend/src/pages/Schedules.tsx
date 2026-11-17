@@ -7,11 +7,12 @@ import { Badge, TaskStatusBadge, formatTime } from "../components/agents";
 import { Dialog } from "../components/Dialog";
 import { PageHeader } from "../components/org";
 import { Button, ErrorBanner } from "../components/ui";
+import { useLive } from "../live";
 
 // Schedules: a schedule only CREATES a task (for one agent, at an interval or a time of day).
 // The task runner does the work, with the same permission checks as any other task.
 
-export const POLL_MS = 10_000;
+const SCHEDULE_TOPICS = ["tasks"] as const;
 const REQUEST_MAX = 4000;
 
 function ConfirmDelete({ schedule, onDone, onClose }: { schedule: Schedule; onDone: () => Promise<void>; onClose: () => void }) {
@@ -158,7 +159,7 @@ function CreateForm({ agents, timezone, onCreated }: { agents: Agent[]; timezone
   );
 }
 
-export default function Schedules({ timezone, pollMs = POLL_MS }: { timezone?: string; pollMs?: number }) {
+export default function Schedules({ timezone }: { timezone?: string }) {
   const [page, setPage] = useState<SchedulesPage | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -174,15 +175,16 @@ export default function Schedules({ timezone, pollMs = POLL_MS }: { timezone?: s
     }
   }, []);
 
+  // Live (D-UI-01): a run of a schedule creates a task, so "last run" and "next run" are asked
+  // again on a hint about tasks — no timer.
+  useLive(SCHEDULE_TOPICS, reload);
+
   useEffect(() => {
-    void reload();
     void api
       .agents()
       .then((list) => setAgents(list.filter((agent) => !agent.is_central_manager)))
       .catch(() => undefined);
-    const timer = window.setInterval(() => void reload(), pollMs); // last run / next run move on their own
-    return () => window.clearInterval(timer);
-  }, [reload, pollMs]);
+  }, []);
 
   async function toggle(schedule: Schedule) {
     setBusyId(schedule.id);

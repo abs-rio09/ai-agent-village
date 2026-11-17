@@ -1,19 +1,17 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import type { TaskDetail } from "../api";
 import Tasks from "../pages/Tasks";
-import { DONE_TASK, makeTask, mockFetch } from "./helpers";
-
-const POLL = 25; // ms — fast, so the tests can watch the polling start and stop
+import { DONE_TASK, MockEventSource, makeTask, mockFetch } from "./helpers";
 
 function renderTasks(path = "/tasks") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" pollMs={POLL} />} />
+        <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" />} />
         <Route path="/agents/profile" element={<p>agent profile</p>} />
       </Routes>
     </MemoryRouter>,
@@ -115,31 +113,36 @@ describe("Task Center", () => {
     expect(within(panel).getByText("No messages yet.")).toBeInTheDocument();
   });
 
-  it("polls while a task is unfinished and stops when nothing is active", async () => {
+  it("follows a running task through the server's hints, with no timer", async () => {
     const running = makeTask({ id: 1, status: "RUNNING" });
     const routes: Parameters<typeof mockFetch>[0] = { [LIST]: { body: [running] } };
     const { callsTo } = mockFetch(routes);
     renderTasks();
 
     await screen.findByRole("link", { name: /#1 help me prepare/ });
-    expect(screen.getByTestId("poll-state")).toHaveTextContent("updating automatically…");
-    await waitFor(() => expect(callsTo(LIST).length).toBeGreaterThanOrEqual(3)); // it keeps asking
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent("updating live…"));
+    await pause(150);
+    expect(callsTo(LIST)).toHaveLength(1); // a task is running, yet nothing is asked without a hint
 
     routes[LIST] = { body: [makeTask({ id: 1, status: "SUCCEEDED" })] }; // the worker finished the task
-    await waitFor(() => expect(screen.getByTestId("poll-state")).toHaveTextContent("up to date"));
+    act(() => MockEventSource.hint("tasks"));
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent("up to date"));
     expect(screen.getByTestId("task-status")).toHaveTextContent("SUCCEEDED");
-    const settled = callsTo(LIST).length;
-    await pause(POLL * 8);
-    expect(callsTo(LIST)).toHaveLength(settled); // not one more request
+    expect(callsTo(LIST)).toHaveLength(2);
+
+    act(() => MockEventSource.hint("org")); // not a topic of this page
+    await pause(50);
+    expect(callsTo(LIST)).toHaveLength(2);
+    expect(MockEventSource.active).toHaveLength(1);
   });
 
-  it("does not poll at all when every task is finished", async () => {
-    const { callsTo } = mockFetch({ [LIST]: { body: [DONE_TASK] } });
+  it("says so when the stream is down instead of claiming to be live", async () => {
+    MockEventSource.autoOpen = false;
+    mockFetch({ [LIST]: { body: [makeTask({ id: 1, status: "RUNNING" })] } });
     renderTasks();
     await screen.findByRole("link", { name: /#1 help me prepare/ });
-    await pause(POLL * 8);
-    expect(callsTo(LIST)).toHaveLength(1);
-    expect(screen.getByTestId("poll-state")).toHaveTextContent("up to date");
+    act(() => MockEventSource.fail());
+    expect(screen.getByTestId("live-state")).toHaveTextContent("reconnecting… checking every 30 s");
   });
 
   it("cancels a running task", async () => {
@@ -163,6 +166,6 @@ describe("Task Center", () => {
     expect(callsTo("POST /api/tasks/1/cancel")).toHaveLength(1);
     expect(within(panel).queryByRole("button", { name: "Cancel task" })).not.toBeInTheDocument();
     expect(within(panel).getByText("The request was cancelled before it was delegated.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId("poll-state")).toHaveTextContent("up to date"));
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent("up to date"));
   });
 });

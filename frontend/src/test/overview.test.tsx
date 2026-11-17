@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ActivityEvent, OverviewStats } from "../api";
 import Overview, { timeAgo } from "../pages/Overview";
-import { ACTIVITY_ROUTE, HEALTH, VILLAGE, mockFetch } from "./helpers";
+import { resetLive } from "../live";
+import { ACTIVITY_ROUTE, HEALTH, MockEventSource, VILLAGE, mockFetch } from "./helpers";
 
 const STATS_ROUTE = "GET /api/stats/overview";
 const BUSY: OverviewStats = {
@@ -32,10 +33,12 @@ function event(overrides: Partial<ActivityEvent>): ActivityEvent {
   };
 }
 
-function renderOverview(pollMs = 60_000) {
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function renderOverview() {
   render(
     <MemoryRouter>
-      <Overview village={VILLAGE} pollMs={pollMs} />
+      <Overview village={VILLAGE} />
     </MemoryRouter>,
   );
 }
@@ -132,30 +135,87 @@ describe("Village Overview", () => {
     expect(screen.getByTestId("stat-agents")).toHaveTextContent("7");
   });
 
-  it("asks again on its own, shows the new numbers, and stops while the page is hidden", async () => {
+  it("shows the new numbers the moment the server hints, and asks nothing on a timer", async () => {
     const routes: Parameters<typeof mockFetch>[0] = {
       [STATS_ROUTE]: { body: EMPTY },
       [ACTIVITY_ROUTE]: { body: [] },
       "GET /api/health": { body: HEALTH },
     };
     const { callsTo } = mockFetch(routes);
-    renderOverview(30);
+    renderOverview();
 
     await waitFor(() => expect(screen.getByTestId("stat-agents")).toHaveTextContent("1"));
-    routes[STATS_ROUTE] = { body: { ...EMPTY, upazilas: 1, agents: 2, active_agents: 2, completed_tasks: 2 } };
+    await waitFor(() => expect(screen.getByTestId("live-status")).toHaveTextContent(/^live$/));
+    await pause(150);
+    expect(callsTo(STATS_ROUTE)).toHaveLength(1); // no hint: no request
+
+    routes[STATS_ROUTE] = { body: { ...EMPTY, upazilas: 1, agents: 2, active_agents: 2, completed_tasks: 2, pending_approvals: 1 } };
     routes[ACTIVITY_ROUTE] = { body: [event({})] };
-    await waitFor(() => expect(screen.getByTestId("stat-agents")).toHaveTextContent("2")); // no reload needed
+    act(() => MockEventSource.hint("approvals"));
+    await waitFor(() => expect(screen.getByTestId("stat-pending_approvals")).toHaveTextContent("1")); // no reload needed
+    expect(screen.getByTestId("stat-agents")).toHaveTextContent("2");
     expect(screen.getByTestId("stat-completed_tasks")).toHaveTextContent("2");
     expect(await screen.findByText("Task #5 “help me prepare for my exam” succeeded.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Start here" })).not.toBeInTheDocument();
+    expect(callsTo(STATS_ROUTE)).toHaveLength(2);
+    expect(callsTo(ACTIVITY_ROUTE)).toHaveLength(2);
+
+    for (const topic of ["tasks", "agents", "org", "activity"]) {
+      const before = callsTo(STATS_ROUTE).length;
+      act(() => MockEventSource.hint(topic));
+      await waitFor(() => expect(callsTo(STATS_ROUTE).length).toBe(before + 1)); // every topic is on this page
+    }
+  });
+
+  it("closes the stream while the page is hidden and asks at once when it is back", async () => {
+    const { callsTo } = mockFetch({ [STATS_ROUTE]: { body: EMPTY }, [ACTIVITY_ROUTE]: { body: [] }, "GET /api/health": { body: HEALTH } });
+    renderOverview();
+    await waitFor(() => expect(screen.getByTestId("live-status")).toHaveTextContent(/^live$/));
+    const first = MockEventSource.current;
 
     setVisibility("hidden");
+    expect(first.closed).toBe(true);
+    expect(MockEventSource.active).toHaveLength(0);
+    expect(screen.getByTestId("live-status")).toHaveTextContent("paused");
     const asked = callsTo(STATS_ROUTE).length;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await pause(150);
     expect(callsTo(STATS_ROUTE)).toHaveLength(asked); // hidden: no request at all
+
     setVisibility("visible");
-    await waitFor(() => expect(callsTo(STATS_ROUTE).length).toBeGreaterThan(asked)); // back: asks at once
-    expect(callsTo(ACTIVITY_ROUTE).length).toBe(callsTo(STATS_ROUTE).length);
+    await waitFor(() => expect(callsTo(STATS_ROUTE)).toHaveLength(asked + 1)); // back: asks at once
+    expect(MockEventSource.active).toHaveLength(1);
+    expect(MockEventSource.current).not.toBe(first);
+    await waitFor(() => expect(screen.getByTestId("live-status")).toHaveTextContent(/^live$/));
+  });
+
+  it("keeps the indicator truthful: reconnecting while the stream is down, with 30 s checks, live again after", async () => {
+    resetLive({ fallbackMs: 40, retryMs: [400] }); // short timers for the test; the real ones are 30 s and 1–30 s
+    MockEventSource.autoOpen = false;
+    const routes: Parameters<typeof mockFetch>[0] = {
+      [STATS_ROUTE]: { body: EMPTY },
+      [ACTIVITY_ROUTE]: { body: [] },
+      "GET /api/health": { body: HEALTH },
+    };
+    const { callsTo } = mockFetch(routes);
+    renderOverview();
+    await waitFor(() => expect(screen.getByTestId("stat-agents")).toHaveTextContent("1"));
+    expect(screen.getByTestId("live-status")).toHaveTextContent("connecting…");
+
+    act(() => MockEventSource.fail()); // the village is restarting
+    expect(screen.getByTestId("live-status")).toHaveTextContent("reconnecting… checking every 30 s");
+    expect(screen.getByTestId("live-status")).not.toHaveTextContent(/^live/);
+    routes[STATS_ROUTE] = { body: { ...EMPTY, agents: 2 } };
+    await waitFor(() => expect(screen.getByTestId("stat-agents")).toHaveTextContent("2")); // the fallback check
+    await waitFor(() => expect(callsTo(STATS_ROUTE).length).toBeGreaterThanOrEqual(3)); // …and it keeps checking
+
+    await waitFor(() => expect(MockEventSource.active).toHaveLength(1)); // it tried again
+    routes[STATS_ROUTE] = { body: { ...EMPTY, agents: 3 } };
+    act(() => MockEventSource.current.open());
+    expect(screen.getByTestId("live-status")).toHaveTextContent(/^live$/);
+    await waitFor(() => expect(screen.getByTestId("stat-agents")).toHaveTextContent("3")); // what was missed
+    const settled = callsTo(STATS_ROUTE).length;
+    await pause(200);
+    expect(callsTo(STATS_ROUTE)).toHaveLength(settled); // live again: the fallback checks have stopped
   });
 
   it("formats relative times", () => {

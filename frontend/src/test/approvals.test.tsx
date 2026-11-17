@@ -21,7 +21,7 @@ function renderApprovals(path = "/approvals") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/approvals" element={<Approvals timezone="Asia/Dhaka" pollMs={60_000} />} />
+        <Route path="/approvals" element={<Approvals timezone="Asia/Dhaka" />} />
         <Route path="/tasks" element={<p>task center</p>} />
         <Route path="/agents/profile" element={<p>agent profile</p>} />
       </Routes>
@@ -243,7 +243,7 @@ describe("Task Center and approvals", () => {
     render(
       <MemoryRouter initialEntries={["/tasks?id=11"]}>
         <Routes>
-          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" pollMs={60_000} />} />
+          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" />} />
           <Route path="/approvals" element={<p>approval center</p>} />
         </Routes>
       </MemoryRouter>,
@@ -268,7 +268,7 @@ describe("Task Center and approvals", () => {
     render(
       <MemoryRouter initialEntries={["/tasks?id=5"]}>
         <Routes>
-          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" pollMs={60_000} />} />
+          <Route path="/tasks" element={<Tasks timezone="Asia/Dhaka" />} />
         </Routes>
       </MemoryRouter>,
     );

@@ -1,5 +1,5 @@
 import { ArrowLeft, CirclePause, CirclePlay, CircleSlash, Save, Trash } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api, errorMessage, type Agent, type AgentAction, type AgentOptions, type AgentPatch, type OrgTree, type Task } from "../api";
@@ -18,9 +18,13 @@ import { ConfirmDeleteDialog } from "../components/Dialog";
 import { Breadcrumbs, DESCRIPTION_MAX, EmptyState, NAME_MAX, PageHeader, Picker, useOrgTree, validateName } from "../components/org";
 import { Button, ErrorBanner, Field } from "../components/ui";
 import { useIsMobile } from "../hooks";
+import { useLive } from "../live";
 
 // Agent Profile: one agent's settings, lifecycle buttons, safe deletion and task history.
 // `?id=` picks the agent; without it the first agent (the Central Manager) is shown.
+
+const PROFILE_TOPICS = ["agents", "tasks", "org"] as const;
+const HISTORY_TOPICS = ["tasks"] as const;
 
 function same(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
@@ -205,31 +209,41 @@ export default function AgentProfile({ timezone }: { timezone?: string }) {
     }
   }, []);
 
+  useLive(PROFILE_TOPICS, reload); // live (D-UI-01): status, ring and current task follow the server
+
   useEffect(() => {
-    void reload();
     api
       .agentOptions()
       .then(setOptions)
       .catch((cause: unknown) => setError(errorMessage(cause, "Could not load the tool list.")));
-  }, [reload]);
+  }, []);
 
   const requested = Number(searchParams.get("id")) || null;
   const agent = agents?.find((item) => item.id === requested) ?? (requested === null ? agents?.[0] : undefined) ?? null;
   const agentId = agent?.id ?? null;
 
+  const shownAgent = useRef(agentId);
+  shownAgent.current = agentId;
+
   useEffect(() => {
-    if (agentId === null) return;
-    let cancelled = false;
-    setTasks(null);
+    setTasks(null); // another agent: its history is loaded below
     setActionError(null);
-    api
-      .tasks({ agent_id: agentId })
-      .then((value) => !cancelled && setTasks(value))
-      .catch((cause: unknown) => !cancelled && setError(errorMessage(cause, "Could not load the task history.")));
-    return () => {
-      cancelled = true;
-    };
   }, [agentId]);
+
+  useLive(
+    HISTORY_TOPICS,
+    async () => {
+      const asked = agentId;
+      if (asked === null) return;
+      try {
+        const value = await api.tasks({ agent_id: asked });
+        if (shownAgent.current === asked) setTasks(value);
+      } catch (cause) {
+        if (shownAgent.current === asked) setError(errorMessage(cause, "Could not load the task history."));
+      }
+    },
+    agentId ?? "",
+  );
 
   async function act(action: AgentAction) {
     if (!agent) return;

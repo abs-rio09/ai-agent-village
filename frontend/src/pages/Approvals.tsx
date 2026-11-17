@@ -9,11 +9,12 @@ import { RobotAvatar, robotRoleFor } from "../components/robots";
 import { Dialog } from "../components/Dialog";
 import { EmptyState, PageHeader } from "../components/org";
 import { Button, ErrorBanner, cx } from "../components/ui";
+import { useLive } from "../live";
 
 // Approval Center: an agent asked to use a SENSITIVE tool. Nothing happens until the Chairman
 // decides here. Every check is on the server; this page only shows and sends the decision.
 
-export const POLL_MS = 5000;
+const APPROVAL_TOPICS = ["approvals"] as const;
 const NOTE_MAX = 500;
 
 type Filter = ApprovalStatus | "ALL";
@@ -207,7 +208,7 @@ function ConfirmDecision({ approval, decision, onDone, onClose }: ConfirmProps) 
   );
 }
 
-export default function Approvals({ timezone, pollMs = POLL_MS }: { timezone?: string; pollMs?: number }) {
+export default function Approvals({ timezone }: { timezone?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = Number(searchParams.get("id")) || null;
   const filter = (FILTERS.find((item) => item.value === searchParams.get("status"))?.value ?? "PENDING") as Filter;
@@ -227,11 +228,12 @@ export default function Approvals({ timezone, pollMs = POLL_MS }: { timezone?: s
   }, [filter, selectedId]);
 
   useEffect(() => {
-    setApprovals(null);
-    void reload();
-    const timer = window.setInterval(() => void reload(), pollMs); // new requests appear without a reload
-    return () => window.clearInterval(timer);
-  }, [reload, pollMs]);
+    setApprovals(null); // another filter or request: it is loaded below
+  }, [filter, selectedId]);
+
+  // Live (D-UI-01): a new request, or a decision made in another tab, appears on the server's
+  // hint — no timer.
+  useLive(APPROVAL_TOPICS, reload, `${filter}:${selectedId ?? ""}`);
 
   return (
     <div className="space-y-6">

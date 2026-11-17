@@ -1,4 +1,5 @@
-"""The task queue: one in-process background worker that polls SQLite and runs ONE step at a time.
+"""The task queue: one in-process background worker that runs ONE step at a time. It is woken by
+every commit that touches tasks or approvals (app.live) and polls SQLite as the safety net.
 
 A step is one of:
   1. finish a RUNNING task whose child tasks are all done (collect the outputs → report),
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -34,7 +35,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, delete, exists, func, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
-from app import approvals, audit, memory
+from app import approvals, audit, live, memory
 from app import central_manager as manager_rules
 from app.api.agents import agent_rows_query, location_of
 from app.config import get_settings
@@ -575,6 +576,8 @@ class TaskWorker:
     def __init__(self, poll_seconds: float = POLL_SECONDS) -> None:
         self.poll_seconds = poll_seconds
         self._stop = threading.Event()
+        self._wake = threading.Event()  # set by a commit that touched tasks or approvals
+        self._forget_commits: Callable[[], None] | None = None
         self._thread: threading.Thread | None = None
 
     @property
@@ -589,14 +592,25 @@ class TaskWorker:
         if recovered:
             log.info("queued %s interrupted task(s) again", recovered)
         self._stop.clear()
+        self._wake.clear()
+        # No waiting for the next poll: a new task, a cancel or an approval wakes the worker.
+        self._forget_commits = live.on_commit(self._on_commit)
         self._thread = threading.Thread(target=self._loop, name="village-task-worker", daemon=True)
         self._thread.start()
 
     def stop(self, timeout: float = 10.0) -> None:
         self._stop.set()
+        self._wake.set()
+        if self._forget_commits is not None:
+            self._forget_commits()
+            self._forget_commits = None
         if self._thread is not None:
             self._thread.join(timeout)
         self._thread = None
+
+    def _on_commit(self, topics: frozenset[str]) -> None:
+        if "tasks" in topics or "approvals" in topics:
+            self._wake.set()
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -606,4 +620,5 @@ class TaskWorker:
                 log.exception("task worker: step failed")
                 worked = False
             if not worked:
-                self._stop.wait(self.poll_seconds)
+                self._wake.wait(self.poll_seconds)  # the poll stays as the safety net
+                self._wake.clear()

@@ -225,7 +225,7 @@ def village_map(
         ).all():
             agents, _tasks = scope.of("ward", ward.id)
             buildings.append(
-                _building("ward", ward.id, f"Ward {ward.number}: {ward.name}", office_name or "", len(agents), "Agents", scope, "ward", ward.id, MapTarget(level="ward", id=ward.id))
+                _building("ward", ward.id, ward.label, office_name or "", len(agents), "Agents", scope, "ward", ward.id, MapTarget(level="ward", id=ward.id))
             )
         crumbs = [village, MapCrumb(level="upazila", id=union.upazila_id, label=upazila.name if upazila else ""), MapCrumb(level="union", id=union.id, label=union.name)]
         return _out("union", union.id, union.name, crumbs, buildings, scope)
@@ -238,7 +238,7 @@ def village_map(
     office_name = db.execute(select(Office.name).where(Office.ward_id == ward.id)).scalar_one_or_none()
     scope = _Scope(db, Ward.id == ward.id)
     agents, _tasks = scope.of("ward", ward.id)
-    label = f"Ward {ward.number}: {ward.name}"
+    label = ward.label
     crumbs = [
         village,
         MapCrumb(level="upazila", id=upazila.id if upazila else None, label=upazila.name if upazila else ""),

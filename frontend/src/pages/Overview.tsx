@@ -18,14 +18,16 @@ import { Link } from "react-router";
 
 import { api, errorMessage, type ActivityEvent, type Health, type OverviewStats, type Village } from "../api";
 import { aiModeLabel, cx } from "../components/ui";
-import { usePolling } from "../hooks";
+import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
 
 // Village Overview — the control room. Every number and every line on this page comes from the
 // backend: GET /api/stats/overview (SQL counts), GET /api/activity/recent (audit log + tasks),
 // GET /api/health and GET /api/village. The only local value is the clock.
-// The page asks again every 10 seconds, and only while it is visible.
+// The page is live (D-UI-01): it asks again the moment the server hints that something changed —
+// no timer. Only while the stream is down it asks every 30 seconds, and it says so.
 
-export const POLL_MS = 10_000;
+const ALL_TOPICS = ["tasks", "approvals", "agents", "org", "activity"] as const;
+const AGO_TICK_MS = 30_000;
 const FEED_LIMIT = 20;
 
 function formatIn(timezone: string, options: Intl.DateTimeFormatOptions, date: Date): string {
@@ -186,6 +188,13 @@ export function timeAgo(iso: string, now: Date, timezone: string): string {
 }
 
 function ActivityFeed({ events, error, timezone }: { events: ActivityEvent[] | null; error: string | null; timezone: string }) {
+  // "2 min ago" must keep moving although the page no longer asks on a timer: a local tick
+  // re-draws the times (no request).
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((count) => count + 1), AGO_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
   const now = new Date();
   return (
     <section className="panel p-5 lg:col-span-2" aria-label="Recent activity">
@@ -375,14 +384,16 @@ function StartHere() {
   );
 }
 
-export default function Overview({ village, pollMs = POLL_MS }: { village: Village; pollMs?: number }) {
+export default function Overview({ village }: { village: Village }) {
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
-  usePolling(async () => {
+  const live = useLiveStatus();
+
+  useLive(ALL_TOPICS, async () => {
     const [numbers, feed] = await Promise.allSettled([api.statsOverview(), api.recentActivity(FEED_LIMIT)]);
     if (numbers.status === "fulfilled") {
       setStats(numbers.value);
@@ -397,7 +408,7 @@ export default function Overview({ village, pollMs = POLL_MS }: { village: Villa
     } else {
       setFeedError(errorMessage(feed.reason, "Could not load the recent activity."));
     }
-  }, pollMs);
+  });
 
   return (
     <div className="space-y-6">
@@ -420,9 +431,14 @@ export default function Overview({ village, pollMs = POLL_MS }: { village: Villa
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-mist-400">Counted from the village&apos;s database. Nothing on this page is estimated.</p>
         <p className="font-mono text-[11px] text-mist-500" data-testid="overview-updated">
+          <span
+            aria-hidden="true"
+            className={cx("mr-1.5 inline-block size-1.5 rounded-full align-middle", live === "live" ? "bg-paddy-400" : "bg-lantern-400")}
+          />
+          <span data-testid="live-status">{LIVE_TEXT[live]}</span>
           {updatedAt
-            ? `live · updated ${formatIn(village.timezone, { hour: "2-digit", minute: "2-digit", second: "2-digit" }, updatedAt)}`
-            : "loading…"}
+            ? ` · updated ${formatIn(village.timezone, { hour: "2-digit", minute: "2-digit", second: "2-digit" }, updatedAt)}`
+            : " · loading…"}
         </p>
       </div>
       {statsError && (

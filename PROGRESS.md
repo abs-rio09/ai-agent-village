@@ -32,10 +32,16 @@ headless browser; the live village was not started, migrated or rebuilt. See "Ho
 the live village" — the Demo approval phrase is **`send message to customer`**.
 
 Milestone **M5 — Dashboard & Map**: Parts A (real overview numbers, recent activity), B (robot
-avatars, agent activity) and C (interactive village map + list view) are **built and committed, not
-yet accepted by the owner**. Checked with the test suites, on a scratch server (port 8013) and in a
-headless browser; the live village (running on port 8000 the whole time) was not touched. No
-migration: the database stays at 0009. See "How to verify M5 on the live village".
+avatars, agent activity) and C (interactive village map + list view) are built and committed. The
+owner's brief for DEV-M5-FIX-01 (2026-11-17) says **M5 is accepted and pushed (5c29752)**. No
+migration: the database stays at 0009.
+
+**DEV-M5-FIX-01 — live updates over SSE + map label fixes**: **built and committed, not yet
+accepted by the owner.** Pages no longer poll: the server pushes "changed" hints over
+`GET /api/events` and the pages ask again (decision D-UI-01 in `docs/DECISIONS.md`). Checked with
+the test suites and in a headless Chrome against a scratch server (port 8013); the live village on
+port 8000 was not touched. No migration, no new dependency. See "How to verify DEV-M5-FIX-01 on
+the live village".
 
 ## Done
 ### M1 Part A — scaffold, backend core, `./village` CLI
@@ -924,9 +930,138 @@ migration: the database stays at 0009. See "How to verify M5 on the live village
   (layout tests only); an ordinary agent "working" on the map (Demo tasks finish in under a
   second); the hidden-tab pause in a real browser (Vitest only); the live village.
 - Known limits: the map draws at most three robots per building (the count says the rest, and
-  the Ward level shows everyone); long names are cut on the signs (full name in the label and the
-  list view); a queued request without an agent is on no building; Central Administration has no
+  the Ward level shows everyone); ~~long names are cut on the signs~~ (fixed in DEV-M5-FIX-01);
+  a queued request without an agent is on no building; Central Administration has no
   level of its own — its agents stand in front of it.
+
+### DEV-M5-FIX-01 — live updates over SSE + map label fixes (2026-11-17)
+Decision **D-UI-01** (in `docs/DECISIONS.md`): server push over SSE, hints only, pages ask again;
+30 s polling only while the stream is down. No WebSockets, no new dependency, no migration.
+
+**Backend**
+- `app/live.py` — the broadcaster: one asyncio queue per open stream; topics `tasks`,
+  `approvals`, `agents`, `org`, `activity`. Publishing is automatic: listeners on the SQLAlchemy
+  `Session` note the tables a session wrote and publish after the commit (never for a rollback),
+  so the API, the task worker thread and the APScheduler jobs are all covered;
+  `loop.call_soon_threadsafe` crosses from those threads. At most one hint per topic per 250 ms
+  (the first at once, the rest as one trailing hint).
+- `app/api/events.py` — `GET /api/events` (`text/event-stream`, login required, hints only):
+  `: connected`, then `data: {"topic": "…"}`; a `: ping` comment every 15 s, at which the session
+  is checked again (a logged-out session loses its stream); the queue is removed on disconnect;
+  20 streams at most, one more gets 503 with `Retry-After`. The stream gives the login check's
+  database connection back before it starts.
+- `app/main.py` — `./village stop` ends open streams first (uvicorn waits for open requests);
+  a 5 s graceful-shutdown limit is the safety net.
+- `app/task_runner.py` — the worker is woken by a commit that touches tasks or approvals instead
+  of waiting for its 0.5 s poll (the poll stays).
+- `Ward.label` — "Ward 3: Revision", but "Ward 3" when the name is just the number. Used by the
+  map and by an agent's office path.
+- **A bug of M5 Part A, found by this work and fixed:** `GET /api/activity/recent` answered 500
+  (`KeyError: 'RUNNING'`) when a task finished between its two queries. It could not be seen with
+  10 s polling; the live Overview asks at exactly that moment and hit it twice in the first
+  browser run. Regression test added.
+
+**Frontend**
+- `src/live.ts` — ONE `EventSource` for the whole app and `useLive(topics, refetch)`. Open only
+  while the tab is visible and a page listens; closed when hidden; asks at once when visible
+  again. If it drops: reconnect after 1, 2, 5, then every 10 s; meanwhile every page asks every
+  30 s, and once more when the stream is back. Hints that arrive during a request cause exactly
+  one more request.
+- Overview, Agent Management, Agent Profile, Task Center, Approval Center, the approval badge,
+  the Map and Schedules use it. **Every data timer is gone**: the Overview's and the map's 10 s,
+  the Task Center's 1.5 s, the Approval Center's 5 s, the badge's 20 s, Schedules' 10 s.
+  `usePolling` was deleted. Agent Management and Agent Profile had no refresh at all before.
+- The Overview's indicator says `live` only while the stream is open; otherwise `connecting…`,
+  `reconnecting… checking every 30 s` or `paused`. The Task Center's line does the same.
+- The header's Online / Offline takes the open stream as proof and asks `/api/health` only while
+  the stream is down (at once, after every failed reconnect, and every 30 s).
+- Map labels: a long name stands on two lines, or smaller (down to 72 %), instead of being cut;
+  a sign in a row of buildings may also grow inside its cell; the full name is in the title.
+  Only a name too long for two small lines is still cut with "…". On a phone the map's summary
+  line has its own row (it ran into the breadcrumb).
+- The service worker was not changed: it never handled `/api`, so `/api/events` is never cached
+  (now also tested by name).
+
+**Tests** — pytest **437 passed, 1 skipped** (shellcheck); Vitest **205 passed**; `tsc --noEmit`
+and a scratch `vite build` + `build-sw` pass (JS 486 kB, 142 kB gzip: 3 kB more).
+- `backend/tests/test_m5_fix01_events.py` (19): `/api/events` needs a session; a task create,
+  its run, a cancel, an approval request, approve and reject, agents, the structure and a
+  schedule firing on another thread publish the right topics; reads, refused requests and logins
+  publish nothing; coalescing (a burst of 200 → 2 hints; never more than one per interval;
+  topics do not hold each other back; a slow browser never has a topic queued twice); the stream
+  as a real ASGI request: headers, hints only, cleanup on disconnect, 401 without a session, the
+  21st stream gets 503 until one closes (and the API still answers with 20 open), heartbeat and
+  logout, server stop; the worker wake-up; the Ward label; the feed race.
+- `frontend/src/test/live.test.tsx` (16) plus changed tests in overview, map and tasks: one
+  shared stream; hints per topic; no timer while live; fallback every 30 s and reconnect delays;
+  hidden tab; a browser without EventSource; pages refetch on a hint (Overview, robots, profile
+  keeps typed text, approvals, badge, map, tasks); truthful indicators; label wrapping; the Ward
+  label; the service worker and `/api/events`.
+
+**Checked on the scratch server (port 8013), headless Chrome, final build**
+- **Speed** — four tabs: Overview (never reloaded), Agent Management, Map, and a fourth tab that
+  typed `send message to customer` and later approved. Time from the click to the change on the
+  other tabs, three rounds:
+
+  | | round 1 | round 2 | round 3 |
+  |---|---|---|---|
+  | send → "Pending approvals 1" on the Overview | 149 ms | 98 ms | 95 ms |
+  | send → Sumi's amber ring (Agent Management) | 110 ms | 95 ms | 79 ms |
+  | send → Sumi "waiting" on the map | 113 ms | 80 ms | 95 ms |
+  | approve → "Pending approvals 0" | 55 ms | 43 ms | 44 ms |
+  | approve → ring no longer amber | 68 ms | 47 ms | 50 ms |
+  | approve → map no longer "waiting" | 69 ms | 66 ms | 51 ms |
+
+  These are Demo Mode times on this PC, browser and server on the same machine.
+- **Idle** — Overview open for 60 s, nothing happening: the tab's main thread was busy **0.75 s
+  of 60 s = 1.2 % of one core** (JavaScript 0.03 s; the rest is the clock that ticks every second
+  and one CSS animation), heap 6.4 MB. Measured with Chrome's `Performance.getMetrics`, before the
+  header check was changed (it then asked `/api/health` twice in the minute). After that change:
+  **0 requests in 40 s** with the stream open.
+- **Stream down** — server stopped with the Overview open: `reconnecting… checking every 30 s`
+  at once, header "Offline" 1 s later, new attempts after 1, 2, 5, 10, 10 s, the fallback check
+  after 30 s. Server started again: live 2 s later, with one catch-up request; then silence.
+- `curl`: 401 without a cookie; `: connected` and hints with a cookie; 20 streams open → the 21st
+  gets 503 while 30 parallel API calls all answer 200; after closing them a new stream gets 200;
+  `kill -TERM` with 3 streams open → clean shutdown in 0.22 s.
+- **Map labels**, at 1280 px and 390 px, five levels: "Personal / Management Upazila" and
+  "Career & Job / Preparation Upazila" stand whole on two lines; 0 names cut, 0 signs outside the
+  drawing, 0 signs overlapping, no sideways scroll; default wards read "Ward 1", "Ward 2"; a
+  52-character Ward name is whole on a wider sign (smaller letters on the phone).
+- `./village doctor` against that server: no failures.
+
+**Not tested**
+- A real phone, Tailscale, or any proxy in front of the stream (`X-Accel-Buffering: no` is sent,
+  but `tailscale serve` passing events on at once was not tried).
+- A hidden tab in a real browser: headless Chrome reports every tab as visible, so "close the
+  stream when hidden" is covered by Vitest only.
+- Firefox and Safari. A real AI provider (slower tasks). More than a handful of open tabs in a
+  real browser. The live village.
+- Idle CPU was measured in headless Chrome; a visible window also paints, which is not counted.
+
+**Known limits**
+- A stream that is refused (the 21st) keeps trying every 10 s and uses the 30 s checks meanwhile.
+- After a village restart a page is live again within about 10 s (the reconnect delay), not at once.
+- Org pages (Upazila / Union / Ward management), Memory and the Audit Log are not live; they
+  load when opened, as before.
+- `pwa.test.tsx` "install hint … appears on the login page" failed once in six full Vitest runs
+  and passes alone; it does not use the stream. Not investigated.
+
+## How to verify DEV-M5-FIX-01 on the live village
+`./village stop && ./village setup && ./village start` (no migration; setup rebuilds the
+frontend). Log in. If the app says "Update available", press Reload once.
+
+1. Overview: under the header it says **● live**. Open a second browser window on the Task
+   Center and put the two side by side.
+2. In the second window send `send message to customer` → on the Overview, without a reload,
+   "Pending approvals" becomes 1 at once; on Agent Management that agent's ring turns amber.
+3. Approve it in the Approval Center → "Pending approvals" goes back to 0 and the ring clears,
+   again at once.
+4. `./village stop` with the Overview open → it says **reconnecting… checking every 30 s** and
+   the header says Offline. `./village start` → within about 10 s it says **live** again.
+5. Map: "Personal Management Upazila" and "Career & Job Preparation Upazila" are whole, on two
+   lines (hover: the full name); a Ward without a name of its own reads "Ward 1", not
+   "Ward 1: Ward 1".
 
 ## How to verify M5 on the live village
 `./village stop && ./village setup && ./village start` (no migration this time; setup rebuilds
@@ -934,7 +1069,7 @@ the frontend). Log in.
 
 1. **Overview** — ten numbers in three groups (Structure, Agents, Work) and a Recent Activity
    list. Note "Agents" and "Completed tasks".
-2. Agent Management → create a new agent → back on the Overview (wait up to 10 s, no reload):
+2. Agent Management → create a new agent → back on the Overview (no reload needed):
    "Agents" is one higher and the feed's first line says who created it.
 3. Task Center → send `help me prepare for my exam` → Overview: "Completed tasks" goes up by 2
    (your request and the delegated task), and the feed shows "Request #n … was sent", "… was
@@ -955,8 +1090,8 @@ the frontend). Log in.
     down to a Ward and open an agent. **Map view** shows the same place as a map.
 11. Narrow the window to phone width (or use the phone): the map becomes tall, nothing scrolls
     sideways, and the list view still works.
-12. Approve or reject the request from step 4 → within 10 s the map's task number, the robot's
-    ring and the Overview follow without a reload.
+12. Approve or reject the request from step 4 → the map's task number, the robot's ring and the
+    Overview follow at once, without a reload (since DEV-M5-FIX-01).
 
 ## How to verify M4 on the live village
 Update first (new dependency APScheduler, migrations 0007–0009, new frontend build):
@@ -1064,7 +1199,7 @@ frontend), log in, then:
 8. Overview again: the four counts match.
 
 ## In progress
-- Nothing. M5 Parts A, B and C are committed. The next milestone has not been started.
+- Nothing. DEV-M5-FIX-01 is committed. The next milestone has not been started.
 
 ## Broken & known issues
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
@@ -1126,8 +1261,9 @@ frontend), log in, then:
     changed in the UI. A changed village timezone reaches the scheduler at the next start.
   - Customer-data detection sees e-mail addresses and phone numbers only.
   - Existing agents were not given the new memory tools by the migration; tick them per agent.
-  - While open, the Approval Center asks the server every 5 s, Schedules every 10 s, the sidebar
-    badge every 20 s, and the Task Center every 1.5 s for as long as a task waits for approval.
+  - ~~While open, the Approval Center asks the server every 5 s, Schedules every 10 s, the
+    sidebar badge every 20 s, and the Task Center every 1.5 s~~ — gone since DEV-M5-FIX-01: these
+    pages follow the live stream.
   - Downgrading a database below 0007 and upgrading again does not give agents back tools that
     did not exist before 0007 (memory.*, org.read, the sensitive ones).
 - SQLite re-uses the id of a deleted agent for the next new agent (only an agent without history
@@ -1139,13 +1275,17 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
-- DEV-M5 Parts A, B and C: three commits on `main` ("M5 Part A: real overview stats and recent
-  activity", "M5 Part B: robot avatars and agent activity status", "M5 Part C: interactive village
-  map and list navigation"), nothing pushed. Tests pass (pytest 418 + 1 skip, Vitest 180). No
-  migration, no new dependency.
-- The live village (running on port 8000) was not touched. To use M5:
+- DEV-M5-FIX-01 (2026-11-17): one commit on `main`, "M5 fix: live updates over SSE and map label
+  fixes", **not pushed**. Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
+  dependency. Decision D-UI-01 is in `docs/DECISIONS.md`.
+- The live village (running on port 8000) was not touched. To use it:
   `./village stop && ./village setup && ./village start` (rebuilds the frontend).
-- Waiting for: the owner's check of M5 (see "How to verify M5 on the live village"); the
+- Two local folders in the project root, `.ipynb_checkpoints/` and `anaconda_projects/` (Jupyter /
+  Anaconda, not from this project), are now in `.gitignore` at the owner's request — not committed,
+  not deleted.
+- Final run before the commit: pytest 437 passed + 1 skipped, Vitest 205 passed (14 files),
+  `tsc --noEmit` OK, `bash -n village` OK.
+- Waiting for: the owner's check (see "How to verify DEV-M5-FIX-01 on the live village"); the
   milestone for Agent Chat and Communication History (parked on M9); the ward names for the
   Business/Career/Research/Project/Personal templates; the Node 20 vs 22 decision; the first CI
   run on GitHub.

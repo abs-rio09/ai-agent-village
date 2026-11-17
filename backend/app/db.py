@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from app import live as _live  # noqa: F401  (its Session listeners publish live updates after every commit)
 from app.config import get_settings
 
 

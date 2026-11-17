@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from types import FrameType
 from urllib.parse import urlsplit
 
+import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sqlalchemy import inspect
+from uvicorn.config import LOGGING_CONFIG
 
 from app import __version__
 from app.api import api_router
 from app.config import get_settings
 from app.db import get_engine
+from app.live import broadcaster
 from app.scheduler import get_scheduler
 from app.seed import seed_if_migrated
 from app.task_runner import TaskWorker
@@ -192,20 +197,15 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
-def run() -> None:
-    """Start the single uvicorn worker. Host and port come only from validated settings."""
-    import copy
-
-    import uvicorn
-    from uvicorn.config import LOGGING_CONFIG
-
+def server_config() -> uvicorn.Config:
+    """The single uvicorn worker. Host and port come only from validated settings."""
     settings = get_settings()
     log_config = copy.deepcopy(LOGGING_CONFIG)
     for formatter in log_config["formatters"].values():  # timestamps for logs/village.log
         formatter["fmt"] = "%(asctime)s " + formatter["fmt"]
     # The application's own messages (tasks, revoked sessions, lockouts) go to the same log.
     log_config["loggers"]["village"] = {"handlers": ["default"], "level": "INFO", "propagate": False}
-    uvicorn.run(
+    return uvicorn.Config(
         app,
         host=settings.host,
         port=settings.port,
@@ -215,7 +215,23 @@ def run() -> None:
         # uvicorn must not rewrite the client address from X-Forwarded-For: the middleware
         # needs the real TCP peer to decide whether forwarded headers may be trusted at all.
         proxy_headers=False,
+        # Safety net for open live streams (see VillageServer): a request that is still open
+        # 5 s after the stop signal is cancelled, so the scheduler and the task worker are
+        # always stopped properly instead of the process being killed.
+        timeout_graceful_shutdown=5,
     )
+
+
+class VillageServer(uvicorn.Server):
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        # A live stream (GET /api/events) never ends by itself, and uvicorn waits for open
+        # requests before it shuts down. End the streams first, so `./village stop` is quick.
+        broadcaster.close_streams()
+        super().handle_exit(sig, frame)
+
+
+def run() -> None:
+    VillageServer(server_config()).run()
 
 
 if __name__ == "__main__":

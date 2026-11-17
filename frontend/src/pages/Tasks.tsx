@@ -8,17 +8,17 @@ import { RobotAvatar, robotRoleFor, type Activity } from "../components/robots";
 import { PageHeader, plural } from "../components/org";
 import { Button, ErrorBanner, cx } from "../components/ui";
 import { useIsMobile } from "../hooks";
+import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
 
 // Task Center: send a request to the Central Manager and follow it. The background worker on the
-// server does the work; this page only reads. It polls while a task is unfinished and stops
-// polling as soon as nothing is active.
+// server does the work; this page only reads.
 
 // What the agent of a task is doing WITH THAT TASK (finished and not-yet-started tasks show no status).
 const TASK_ACTIVITY: Partial<Record<Task["status"], Activity>> = { RUNNING: "working", WAITING_APPROVAL: "waiting" };
 
 const TITLE_MAX = 200;
 const DETAILS_MAX = 4000;
-export const POLL_MS = 1500;
+const TASK_TOPICS = ["tasks", "approvals"] as const;
 
 function Output({ label, text }: { label: string; text: string }) {
   return (
@@ -259,7 +259,7 @@ function TaskDetailPanel({ task, timezone, onCancel }: DetailProps) {
   );
 }
 
-export default function Tasks({ timezone, pollMs = POLL_MS }: { timezone?: string; pollMs?: number }) {
+export default function Tasks({ timezone }: { timezone?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
@@ -287,17 +287,14 @@ export default function Tasks({ timezone, pollMs = POLL_MS }: { timezone?: strin
   }, []);
 
   useEffect(() => {
-    setDetail(null);
-    void reload();
-  }, [reload, selectedId]);
+    setDetail(null); // another task was opened: it is loaded below
+  }, [selectedId]);
 
-  // Poll only while something is unfinished; the interval is removed as soon as all is done.
+  // Live (D-UI-01): the list and the open task follow the server's hints — no timer. Opening
+  // another task asks at once.
+  useLive(TASK_TOPICS, reload, selectedId ?? "");
+  const live = useLiveStatus();
   const active = (tasks ?? []).some((task) => isActiveStatus(task.status)) || (detail !== null && isActiveStatus(detail.status));
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => void reload(), pollMs);
-    return () => window.clearInterval(timer);
-  }, [active, pollMs, reload]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -418,8 +415,8 @@ export default function Tasks({ timezone, pollMs = POLL_MS }: { timezone?: strin
       <section className="panel p-5" aria-label="Tasks">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="eyebrow">Requests</h2>
-          <p className="font-mono text-[11px] text-mist-500" data-testid="poll-state">
-            {active ? "updating automatically…" : "up to date"}
+          <p className="font-mono text-[11px] text-mist-500" data-testid="live-state">
+            {live !== "live" ? LIVE_TEXT[live] : active ? "updating live…" : "up to date"}
           </p>
         </div>
         {tasks === null ? (

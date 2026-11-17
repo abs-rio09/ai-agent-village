@@ -204,12 +204,14 @@ def test_server_never_lets_uvicorn_rewrite_the_client_address(env: Path, monkeyp
 
     from app import main
 
-    seen: dict[str, Any] = {}
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(kwargs))
+    started: list[uvicorn.Config] = []
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets=None: started.append(self.config))
     main.run()
-    assert seen["host"] == "127.0.0.1" and seen["workers"] == 1
-    assert seen["proxy_headers"] is False  # the middleware must see the real TCP peer
-    assert seen["log_config"]["loggers"]["village"]["level"] == "INFO"  # revokes and lockouts reach the app log
+    (config,) = started
+    assert config.host == "127.0.0.1" and config.workers == 1
+    assert config.proxy_headers is False  # the middleware must see the real TCP peer
+    assert config.log_config["loggers"]["village"]["level"] == "INFO"  # revokes and lockouts reach the app log
+    assert config.timeout_graceful_shutdown == 5  # an open live stream cannot keep the server from stopping
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.20", "::", "my-pc.tail1234.ts.net"])

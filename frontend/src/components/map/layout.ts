@@ -93,7 +93,62 @@ export function gridLayout(count: number, portrait: boolean, cellHeight = 170, t
   return { width, height, columns, rows, cell: { width: cellWidth, height: cellHeight }, slots };
 }
 
-/** Shorten a name for a sign; the full name stays in the accessible label. */
+/** Cut a text to `max` characters. Only the last resort of `fitLabel`. */
 export function fitText(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+/** A name laid out for a sign: one or two lines and the font size they fit at. */
+export interface FittedLabel {
+  lines: string[];
+  fontSize: number;
+  /** True only when the name is too long even on two lines at the smallest size. */
+  cut: boolean;
+}
+
+/** Width of an average character of the UI font, in em. On the safe (wide) side. */
+const CHAR_EM = 0.58;
+/** A label is never drawn smaller than this share of its normal size. */
+const SMALLEST = 0.72;
+
+function widest(lines: string[]): number {
+  return Math.max(...lines.map((line) => line.length));
+}
+
+/** The two-line split whose longer line is the shortest; null for a single word. */
+function splitInTwo(text: string): [string, string] | null {
+  const words = text.split(" ");
+  let best: [string, string] | null = null;
+  for (let index = 1; index < words.length; index += 1) {
+    const pair: [string, string] = [words.slice(0, index).join(" "), words.slice(index).join(" ")];
+    if (best === null || widest(pair) < widest(best)) best = pair;
+  }
+  return best;
+}
+
+/** The width a name needs to stand whole at `fontSize`, on two lines if it has a space. */
+export function labelWidth(text: string, fontSize: number): number {
+  const clean = text.trim().replace(/\s+/g, " ");
+  return Math.ceil(widest(splitInTwo(clean) ?? [clean]) * fontSize * CHAR_EM);
+}
+
+/**
+ * Lay a name out inside `width` px WITHOUT cutting it: on one line if it fits, else on two
+ * lines (when `maxLines` allows), else smaller — down to 72 % of `fontSize`. Only a name that
+ * is still too long is cut with "…"; the caller keeps the full name in a title.
+ * The layout depends only on the text's length, never on a measurement, so it is the same in
+ * every browser and in tests.
+ */
+export function fitLabel(text: string, width: number, fontSize: number, maxLines: 1 | 2 = 2): FittedLabel {
+  const clean = text.trim().replace(/\s+/g, " ");
+  const fits = (lines: string[], size: number) => widest(lines) * size * CHAR_EM <= width;
+  if (fits([clean], fontSize)) return { lines: [clean], fontSize, cut: false };
+  const two = maxLines === 2 ? splitInTwo(clean) : null;
+  if (two !== null && fits(two, fontSize)) return { lines: two, fontSize, cut: false };
+  const lines = two ?? [clean];
+  const smallest = fontSize * SMALLEST;
+  const size = Math.max(smallest, Math.floor((width / (widest(lines) * CHAR_EM)) * 10) / 10);
+  if (fits(lines, size)) return { lines, fontSize: size, cut: false };
+  const room = Math.max(2, Math.floor(width / (smallest * CHAR_EM)));
+  return { lines: lines.map((line) => fitText(line, room)), fontSize: smallest, cut: true };
 }

@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { api, errorMessage, type Agent } from "../api";
@@ -7,9 +7,12 @@ import { LifecycleBadge, RuntimeBadge } from "../components/agents";
 import { RobotAvatar, robotRoleFor } from "../components/robots";
 import { EmptyState, PageHeader, plural, useOrgTree } from "../components/org";
 import { ErrorBanner } from "../components/ui";
+import { useLive } from "../live";
 
 // Agent Management: every agent as a card, filtered by Upazila. Everything shown comes from
 // GET /api/agents; an agent's Upazila, Union and Ward are derived from its office by the server.
+
+const AGENT_TOPICS = ["agents", "tasks", "org"] as const;
 
 function AgentCard({ agent }: { agent: Agent }) {
   return (
@@ -55,20 +58,26 @@ export default function Agents() {
   const [error, setError] = useState<string | null>(null);
   const upazilaId = Number(searchParams.get("upazila")) || null;
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .agents({ upazila_id: upazilaId })
-      .then((value) => {
-        if (cancelled) return;
+  const shown = useRef(upazilaId);
+  shown.current = upazilaId;
+
+  // Live (D-UI-01): a robot's ring follows its tasks, so the list is asked again on a hint
+  // about agents, tasks or the structure — and at once when the filter changes.
+  useLive(
+    AGENT_TOPICS,
+    async () => {
+      const asked = upazilaId;
+      try {
+        const value = await api.agents({ upazila_id: asked });
+        if (shown.current !== asked) return; // the answer for a filter that is no longer chosen
         setAgents(value);
         setError(null);
-      })
-      .catch((cause: unknown) => !cancelled && setError(errorMessage(cause, "Could not load the agents.")));
-    return () => {
-      cancelled = true;
-    };
-  }, [upazilaId]);
+      } catch (cause) {
+        if (shown.current === asked) setError(errorMessage(cause, "Could not load the agents."));
+      }
+    },
+    upazilaId ?? "",
+  );
 
   const upazilas = tree?.upazilas ?? [];
   const filterName = upazilas.find((item) => item.id === upazilaId)?.name;

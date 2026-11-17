@@ -68,7 +68,7 @@ const STATUS_TONE: Record<TaskStatus, "good" | "warn" | "bad" | "info" | "muted"
   CANCELLED: "muted",
 };
 
-/** A task that is not finished yet: the pages keep polling while one of these exists. */
+/** A task that is not finished yet. */
 export function isActiveStatus(status: TaskStatus): boolean {
   return status === "QUEUED" || status === "ASSIGNED" || status === "RUNNING" || status === "WAITING_APPROVAL";
 }
