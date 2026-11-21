@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 
 import type { CatalogItem, Lifecycle, OrgTree, RuntimeState, TaskStatus } from "../api";
+import { wardLabel } from "./org";
 import { cx } from "./ui";
 
 // ---------------------------------------------------------------- badges
@@ -184,7 +185,7 @@ export function OfficePicker({ tree, value, onChange, idPrefix }: OfficePickerPr
           {!ward && <option value="">{union ? "No Wards yet" : "—"}</option>}
           {wards.map((item) => (
             <option key={item.id} value={item.id}>
-              {`Ward ${item.number}: ${item.name}`}
+              {wardLabel(item.number, item.name)}
             </option>
           ))}
         </select>

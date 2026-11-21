@@ -14,6 +14,7 @@ import {
   RESPONSIBILITY_MAX,
   useOrgTree,
   validateName,
+  wardLabel,
   type Crumb,
 } from "../components/org";
 import { Button, ErrorBanner, cx } from "../components/ui";
@@ -77,7 +78,7 @@ function WardCard({ ward, selected, editing, onEdit, onDone, onDelete, onSaved }
 
   return (
     <article
-      aria-label={`Ward ${ward.number}: ${ward.name}`}
+      aria-label={wardLabel(ward.number, ward.name)}
       className={cx("panel flex flex-col p-4", selected && "!border-lantern-400/70 shadow-[0_0_0_3px_rgb(246_181_69/0.12)]")}
     >
       <div className="flex items-center justify-between gap-2">
@@ -322,7 +323,7 @@ export default function Wards() {
   const crumbs: Crumb[] = [{ label: tree?.village.name ?? "Village", to: "/upazilas" }];
   if (upazila) crumbs.push({ label: upazila.name, to: `/unions?upazila=${upazila.id}` });
   if (union) crumbs.push({ label: union.name, to: `/wards?union=${union.id}` });
-  if (selectedWard) crumbs.push({ label: `Ward ${selectedWard.number}: ${selectedWard.name}` });
+  if (selectedWard) crumbs.push({ label: wardLabel(selectedWard.number, selectedWard.name) });
 
   return (
     <div className="space-y-6">

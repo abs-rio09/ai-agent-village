@@ -1275,6 +1275,29 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
+- DEV-M5-FIX-01 follow-up, map labels + cleanups (2026-11-22): one commit on `main`, not pushed.
+  - Items 1 and 2 (long Upazila names, "Ward 1: Ward 1") were **already done** in 5ef5a1f: the
+    map wraps or shrinks long names, keeps the full name in `<title>`, and the server sends
+    `Ward.label`. This session found three frontend places that still built "Ward n: name"
+    themselves: the ward picker in the agent forms (`components/agents.tsx`), the Ward card's
+    accessible name and the Wards page breadcrumb (`pages/Wards.tsx`). They now use
+    `wardLabel()` in `components/org.tsx`, the same rule as the server.
+  - New tests: `frontend/src/test/labels.test.ts` (same name, different name, long Upazila and
+    Ward names). Vitest 211 passed (15 files), pytest 437 passed + 1 skipped, `npm run build`
+    OK, `bash -n village` OK.
+  - Not checked in a browser this session; the map rule itself was browser-checked in 5ef5a1f.
+    The live village on port 8000 was not rebuilt: `./village stop && ./village setup &&
+    ./village start` to see the picker/breadcrumb change.
+  - `docs/DECISIONS.md` exists (fixed decisions F1–F10 plus D-UI-01). Nothing was added.
+  - Data, reported only, not changed: in the live database agent 2 is named
+    "Study AssistantMina" (missing space or a mistyped name). Rename it in Agent Management if
+    that is not intended. The database was only opened read-only.
+  - The audit text for a deleted ward still says e.g. `Ward 1 'Ward 1'` (`api/org.py`); audit
+    entries are history and were left alone.
+  - Note: the live-updates work (SSE, D-UI-01) is already committed in 5ef5a1f, although this
+    brief calls that decision pending. Nothing about it was changed.
+
+## Session before
 - DEV-M5-FIX-01 (2026-11-17): one commit on `main`, "M5 fix: live updates over SSE and map label
   fixes", **not pushed**. Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
   dependency. Decision D-UI-01 is in `docs/DECISIONS.md`.

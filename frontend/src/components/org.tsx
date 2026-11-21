@@ -33,6 +33,15 @@ export function validateName(value: string, what = "a name"): string | null {
   return null;
 }
 
+/**
+ * "Ward 3: Revision" — but only "Ward 3" when the ward has no name of its own (its name is then
+ * "Ward 3" too). The same rule as the server's `Ward.label` (backend/app/models.py).
+ */
+export function wardLabel(number: number, name: string): string {
+  const plain = `Ward ${number}`;
+  return name.trim().replace(/\s+/g, " ").toLowerCase() === plain.toLowerCase() ? plain : `${plain}: ${name}`;
+}
+
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
