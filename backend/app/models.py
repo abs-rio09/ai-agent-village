@@ -450,7 +450,8 @@ class Approval(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    agent_id: Mapped[int] = mapped_column(ForeignKey("agent.id"), nullable=False)
+    # None = the Chairman asked for it himself (deleting a document, M6); no agent is involved.
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agent.id"), nullable=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), nullable=False)
     tool_key: Mapped[str] = mapped_column(String(64), nullable=False)
     args: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
@@ -497,6 +498,42 @@ class AuditLog(Base):
     decision: Mapped[str | None] = mapped_column(String(16), nullable=True)  # allowed / denied / approved / …
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+# ---------------------------------------------------------------- documents (M6)
+#
+# One row per uploaded file. The file itself lives under the documents folder at
+# `storage_path` (relative, "<yyyy>/<mm>/<uuid>.<ext>"); the user's filename is never a path.
+# Organisation links are SET NULL: deleting an Upazila or Office never deletes a file.
+
+
+class Document(Base):
+    __tablename__ = "document"
+    __table_args__ = (
+        CheckConstraint("extract_status IN ('pending', 'ok', 'empty', 'failed')", name="ck_document_extract_status"),
+        CheckConstraint("ext IN ('pdf', 'docx', 'txt', 'md')", name="ck_document_ext"),
+        Index("ux_document_sha256", "sha256", unique=True),
+        Index("ix_document_upazila_id", "upazila_id"),
+        Index("ix_document_office_id", "office_id"),
+        Index("ix_document_extract_status", "extract_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime: Mapped[str] = mapped_column(String(120), nullable=False)
+    ext: Mapped[str] = mapped_column(String(8), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    upazila_id: Mapped[int | None] = mapped_column(ForeignKey("upazila.id", ondelete="SET NULL"), nullable=True)
+    office_id: Mapped[int | None] = mapped_column(ForeignKey("office.id", ondelete="SET NULL"), nullable=True)
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    extract_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    extract_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uploaded_by: Mapped[str] = mapped_column(String(80), nullable=False)  # "chairman:<username>"
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
 def get_meta(session: Session, key: str) -> str | None:

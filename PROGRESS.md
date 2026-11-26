@@ -43,6 +43,13 @@ the test suites and in a headless Chrome against a scratch server (port 8013); t
 port 8000 was not touched. No migration, no new dependency. See "How to verify DEV-M5-FIX-01 on
 the live village".
 
+**DEV-M6-A — Documents: upload, storage, text extraction (M6 Part A)**: **built and committed, not
+yet accepted by the owner.** Migration **0010**. New pinned deps per **D-M6-01**: pypdf 7.2.0,
+python-docx 1.2.0 (+ lxml 6.1.3, typing_extensions), python-multipart 0.0.34. Checked with the
+test suites, on scratch servers (ports 8013/8014) and in headless Chrome. **The owner checks below
+are NOT owner-tested.** ⚠ During the final check the assistant's `./village stop` (meant for a
+scratch server) **stopped the live village on port 8000** — see "Last session".
+
 ## Done
 ### M1 Part A — scaffold, backend core, `./village` CLI
 - Project layout, `.gitignore`, `backend/requirements.txt` (installs on Python 3.14.4;
@@ -1047,6 +1054,103 @@ and a scratch `vite build` + `build-sw` pass (JS 486 kB, 142 kB gzip: 3 kB more)
 - `pwa.test.tsx` "install hint … appears on the login page" failed once in six full Vitest runs
   and passes alone; it does not use the stream. Not investigated.
 
+### DEV-M6-A — documents: upload, storage, text extraction (2026-11-26)
+**Backend**
+- Migration `0010`: table `document` (id, title, original_filename, mime, ext, size_bytes, sha256
+  UNIQUE, storage_path, upazila_id / office_id SET NULL, extracted_text, extract_status
+  pending|ok|empty|failed, extract_error, page_count, uploaded_by, created_at). `approval.agent_id`
+  is now nullable (the `approval` table is rebuilt with its CHECK and indexes; `task` untouched),
+  because a document delete is asked for by the Chairman, not an agent. Downgrade removes the
+  document-delete tasks/approvals and the table; files stay on disk.
+- `app/documents.py`: extension AND magic-byte checks (PDF `%PDF-`; DOCX = zip with
+  `word/document.xml`; TXT/MD = no NUL byte, no known binary header), atomic mode-600 storage at
+  `data/documents/<yyyy>/<mm>/<uuid>.<ext>`, extraction (pypdf / python-docx / UTF-8 with
+  replacement), 2 MB text cap, DOCX unpack limit 64 MB, delete request + carry-out.
+- `app/api/documents.py`: `POST /api/documents` (multipart: file, title?, upazila_id?, office_id?)
+  → 201 / 415 / 413 / 409 (`existing_id`) / 422 (unknown or mismatched Upazila/Office; an Office
+  alone fills in its Upazila; empty file); `GET /api/documents` (filters upazila_id, office_id;
+  no text), `GET /api/documents/limits`, `GET /api/documents/{id}` (with text),
+  `GET /api/documents/{id}/download` (attachment, original name), `DELETE /api/documents/{id}`
+  → 202 with an approval id; 409 while one is open.
+- Middleware: `POST /api/documents` with Content-Length over 20 MB + 64 KB → 413, without one →
+  411, before the body is read. The existing same-origin check covers POST/DELETE (403).
+- Task runner: new step "extract" (one pending document per step; a crash in it marks the
+  document failed); `_resume` carries out an approved document delete; the worker also wakes on
+  the new live topic `documents` (`live.TABLE_TOPICS["document"]`).
+- Audit: `document.uploaded`, `document.downloaded`, `document.delete_requested`,
+  `document.deleted` (plus the usual `approval.*`).
+- Approvals API: `requested_by` ("agent" | "chairman"); tool name "Delete a document".
+
+**Frontend**
+- Nav item **Documents** (Knowledge group; was "Document Manager — Coming in M6", now built
+  early). Page `pages/Documents.tsx`: upload form (file, optional title, Upazila, Office) with a
+  status line, client-side type/size check, list (title, type, size, status + reason,
+  Upazila/Office, uploaded), Download, Delete → dialog → "Delete waits for approval #n". Live via
+  `useLive(["documents", "approvals"])`.
+- Approval Center: a Chairman's own request shows "Requested by: You (the Chairman)", and the
+  approve/reject dialogs say what really happens to the file.
+
+**Tests** — pytest **478 passed, 1 skipped** (shellcheck); Vitest **218 passed** (16 files);
+`npm run build` OK; `bash -n village` OK.
+- `backend/tests/test_m6_documents.py` (41): each type uploads, extracts, downloads, is stored
+  mode 600 under a uuid name; title/audit; 10 refused uploads (wrong extension, fake magic bytes,
+  zip without Word part, binary/NUL text, empty → 415/422); oversize both ways → 413 with nothing
+  left; no Content-Length → 411; duplicate → 409 + existing id; path-traversal names; control
+  characters; cross-origin → 403; Upazila/Office checks, filters, Upazila delete keeps files;
+  broken PDF → failed, scanned-like PDF → empty, queue goes on; cut and bad-XML DOCX; an
+  unexpected extraction crash; the real worker thread; 2 MB cap; invalid UTF-8; restart keeps
+  pending documents; 401 on every route; live topic; delete → pending approval, file stays,
+  approve → gone, reject / cancel → kept, approved delete survives a restart, file already
+  missing; migration 0010 round trip.
+- `frontend/src/test/documents.test.tsx` (7): nav item; upload status + refresh on the
+  "documents" hint without a timer; failed/empty reasons; 409 and 413 messages; client-side
+  refusal; delete asks for approval.
+
+**Checked by the assistant on scratch servers (not the owner)**
+- Port 8013, scratch DB/.env, real worker thread, real HTTP: PDF, DOCX, TXT (Bengali text), MD →
+  `ok`; scanned-like PDF → `empty`; broken PDF → `failed` ("Could not read the PDF
+  (PdfStreamError)."); every download byte-identical with `Content-Disposition: attachment`;
+  duplicate 409, 20 MB + 1 byte → 413, fake PDF → 415, cross-origin 403, no session 401; delete →
+  202, file kept until approve, then gone (6 → 5 files), audit entries present. After a server
+  restart all documents and statuses were still there.
+- Headless Chrome (1280 px) on the same server: uploads through the file input showed "Uploaded
+  …" and all four rows turned "text ok" without reloading (live hint); duplicate and oversize
+  messages shown; delete → "Delete waits for approval #2" → Approval Center ("Requested by: You
+  (the Chairman)") → "Yes, approve" → file removed from disk (9 → 8) and from the list.
+- `./village setup` on a fresh scratch DB (port 8014) migrated to **0010**; `start`, `doctor`
+  (**no failures**, "migration: at head (0010)"), `stop`.
+
+**NOT owner-tested** (the "Done when" list of the brief):
+- [ ] Upload a PDF, DOCX, TXT and MD in the browser → each shows status ok and can be downloaded.
+- [ ] Duplicate and oversize uploads show a clear message.
+- [ ] Delete asks for approval; after Approve the file is gone from disk and the list.
+- [ ] Restart → documents and statuses persist.
+- [ ] `./village setup` migrates the LIVE database to 0010; `doctor` no failures.
+
+**Known limits**
+- No OCR (by decision). A PDF whose text layer is images only is `empty`.
+- Extraction runs in the one task worker thread: a very slow PDF holds up tasks for that time;
+  pypdf has no timeout. A crafted PDF could take long; it cannot crash the worker (all errors →
+  `failed`).
+- The body of an upload is read (max 20 MB + 64 KB) before the session is checked (FastAPI parses
+  the form before dependencies); without a session it is answered 401 and discarded.
+- TXT/MD must not contain NUL bytes, so UTF-16 text files are refused (415).
+- A document's Upazila is filled in from its Office only at upload; moving an office later does
+  not change it. Upazila/Office cannot be changed after upload yet (Part C).
+- A delete can be withdrawn by cancelling its task in the Task Center (or rejecting it).
+- `docs/SPEC.md`'s "Preserve source document references", search, notes, summaries and PDF
+  reports are Parts B and C.
+
+## How to verify DEV-M6-A on the live village
+1. `./village setup` (installs the three new packages, migrates `data/village.db` to 0010,
+   rebuilds the frontend), then `./village start` and `./village doctor`.
+2. Open **Documents** (Knowledge group). Upload one .pdf, .docx, .txt and .md; each row should go
+   from "reading text…" to "text ok" by itself. Download each.
+3. Upload one of them again (→ "already stored as document #…"), and a file over 20 MB.
+4. Delete one → "Delete waits for approval" → Approval Center → Approve → it disappears from
+   the list and from `data/documents/`.
+5. `./village restart` → the list and statuses are unchanged.
+
 ## How to verify DEV-M5-FIX-01 on the live village
 `./village stop && ./village setup && ./village start` (no migration; setup rebuilds the
 frontend). Log in. If the app says "Update available", press Reload once.
@@ -1199,9 +1303,16 @@ frontend), log in, then:
 8. Overview again: the four counts match.
 
 ## In progress
-- Nothing. DEV-M5-FIX-01 is committed. The next milestone has not been started.
+- Nothing. DEV-M6-A is committed. M6 Parts B and C have not been started.
 
 ## Broken & known issues
+- **`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
+  `VILLAGE_PORT` say.** With the live village running, `./village start` for a scratch database
+  answers "already running" (with the live PID) and `./village stop` stops the LIVE village. This
+  happened on 2026-11-26 (see "Last session"). Not fixed (outside DEV-M6-A); until then, start
+  scratch servers with `python -m app.main` and their own `VILLAGE_ENV_FILE`, not `./village`.
+- **The live village is stopped** since 2026-11-27 00:01 (see "Last session"). Its database is
+  still at 0009.
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
   random and stored hashed). It is reserved for future signing needs.
 - AI: only the Demo provider exists (since M3). `ai_mode`, the Ollama URL and the Anthropic key
@@ -1275,6 +1386,23 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
+- DEV-M6-A (2026-11-26): one commit on `main`, "M6 Part A: documents upload, storage, text
+  extraction", **not pushed**. pytest 478 passed + 1 skipped, Vitest 218 passed, build OK,
+  `bash -n village` OK. Migration 0010; deps per D-M6-01 (the owner chose python-multipart when
+  asked, and gave the D-M6-01 wording).
+- **⚠ The live village was stopped by the assistant.** For the final check the assistant ran
+  `./village setup / start / doctor / stop` with `VILLAGE_ENV_FILE`, `VILLAGE_DB_PATH` (scratch)
+  and `VILLAGE_PORT=8014`. `start` read the shared `run/village.pid`, said "already running
+  (PID 1318624)" — the live village on port 8000 — and the following `stop` sent it SIGTERM.
+  `logs/village.log` shows a clean shutdown at 00:01:27. The live database was checked read-only
+  afterwards: still at 0009, no `document` table. The assistant did **not** restart it, because
+  the new code needs the live database migrated first: run `./village setup && ./village start`.
+- `npm run build` (part of the tests) rebuilt `frontend/dist`, which the live village serves:
+  until `./village setup` + start, the new frontend would talk to an old backend.
+- `data/documents/` was added to `.gitignore`.
+- Not done: Parts B (FTS5 search, notes, summaries) and C (Document Manager page, PDF reports).
+
+## Session before
 - DEV-M5-FIX-01 follow-up, map labels + cleanups (2026-11-22): one commit on `main`, not pushed.
   - Items 1 and 2 (long Upazila names, "Ward 1: Ward 1") were **already done** in 5ef5a1f: the
     map wraps or shrinks long names, keeps the full name in `<title>`, and the server sends
@@ -1297,7 +1425,7 @@ frontend), log in, then:
   - Note: the live-updates work (SSE, D-UI-01) is already committed in 5ef5a1f, although this
     brief calls that decision pending. Nothing about it was changed.
 
-## Session before
+## Earlier session
 - DEV-M5-FIX-01 (2026-11-17): one commit on `main`, "M5 fix: live updates over SSE and map label
   fixes", **not pushed**. Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
   dependency. Decision D-UI-01 is in `docs/DECISIONS.md`.

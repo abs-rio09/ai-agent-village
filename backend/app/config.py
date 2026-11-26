@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     scheduler: bool = True
     # The agent health check fails a task that has been RUNNING without progress for this long.
     stuck_task_minutes: int = 30
+    # Uploaded documents (M6). Empty = a "documents" folder next to the database, so the default
+    # is data/documents and a scratch VILLAGE_DB_PATH never writes into the live village's folder.
+    documents_dir: Path | None = None
 
     @field_validator("host")
     @classmethod
@@ -145,6 +148,12 @@ class Settings(BaseSettings):
     @property
     def db_file(self) -> Path:
         return self._abs(self.db_path)
+
+    @property
+    def documents_path(self) -> Path:
+        if self.documents_dir is not None and str(self.documents_dir).strip():
+            return self._abs(self.documents_dir)
+        return self.db_file.parent / "documents"
 
     @property
     def log_path(self) -> Path:

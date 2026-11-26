@@ -85,7 +85,7 @@ def cancel_for_task(db: Session, task_id: int, why: str) -> int:
         audit.record(
             db,
             "approval.cancelled",
-            agent=db.get(Agent, approval.agent_id),
+            agent=db.get(Agent, approval.agent_id) if approval.agent_id is not None else None,
             task_id=task_id,
             tool_key=approval.tool_key,
             decision="cancelled",

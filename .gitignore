@@ -3,6 +3,8 @@ node_modules/
 frontend/dist/
 data/*.db*
 data/.env
+# uploaded documents (M6): the owner's files, never committed
+data/documents/
 logs/*.log
 run/*.pid
 __pycache__/

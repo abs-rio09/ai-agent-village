@@ -10,6 +10,7 @@ import AgentWizard from "./pages/AgentWizard";
 import Approvals from "./pages/Approvals";
 import AuditLog from "./pages/AuditLog";
 import ComingSoon from "./pages/ComingSoon";
+import DocumentsPage from "./pages/Documents";
 import Login from "./pages/Login";
 import MemoryPage from "./pages/Memory";
 import Overview from "./pages/Overview";
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="/audit" element={<AuditLog timezone={authed?.village.timezone} />} />
         <Route path="/schedules" element={<Schedules timezone={authed?.village.timezone} />} />
         <Route path="/memory" element={<MemoryPage timezone={authed?.village.timezone} />} />
+        <Route path="/documents" element={<DocumentsPage timezone={authed?.village.timezone} />} />
         <Route path="/settings" element={<SettingsPage timezone={authed?.village.timezone} />} />
         {ALL_PAGES.filter((page) => !isBuilt(page)).map((page) => (
           <Route key={page.id} path={page.path} element={<ComingSoon page={page} />} />

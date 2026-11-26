@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
-export type LiveTopic = "tasks" | "approvals" | "agents" | "org" | "activity";
+export type LiveTopic = "tasks" | "approvals" | "agents" | "org" | "activity" | "documents";
 /** idle: not wanted (hidden, or no page listens). unsupported: a browser without EventSource. */
 export type LiveStatus = "idle" | "connecting" | "live" | "reconnecting" | "unsupported";
 
@@ -31,7 +31,7 @@ export const FALLBACK_POLL_MS = 30_000;
     village that comes back is live again within 10 s. */
 export const RETRY_MS = [1000, 2000, 5000, 10_000];
 
-const TOPICS: readonly string[] = ["tasks", "approvals", "agents", "org", "activity"];
+const TOPICS: readonly string[] = ["tasks", "approvals", "agents", "org", "activity", "documents"];
 
 interface Subscriber {
   topics: ReadonlySet<string>;

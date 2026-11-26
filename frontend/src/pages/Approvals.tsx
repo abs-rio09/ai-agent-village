@@ -79,8 +79,10 @@ function ApprovalCard({ approval, timezone, onDecide }: CardProps) {
       </div>
 
       <dl className="mt-4">
-        <Row label="Requesting agent">
-          {approval.agent ? (
+        <Row label={approval.requested_by === "chairman" ? "Requested by" : "Requesting agent"}>
+          {approval.requested_by === "chairman" ? (
+            "You (the Chairman)"
+          ) : approval.agent ? (
             <>
               <Link to={`/agents/profile?id=${approval.agent.id}`} className="font-medium text-lantern-300 underline-offset-4 hover:underline">
                 {approval.agent.display_name}
@@ -174,12 +176,19 @@ function ConfirmDecision({ approval, decision, onDone, onClose }: ConfirmProps) 
     <Dialog title={approving ? "Approve this request?" : "Reject this request?"} onClose={onClose}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm leading-relaxed text-mist-300">
-          <strong className="font-semibold text-mist-50">{approval.agent?.display_name ?? "An agent"}</strong> wants to:{" "}
+          <strong className="font-semibold text-mist-50">
+            {approval.requested_by === "chairman" ? "You" : (approval.agent?.display_name ?? "An agent")}
+          </strong>{" "}
+          {approval.requested_by === "chairman" ? "asked to:" : "wants to:"}{" "}
           <span className="text-mist-50">{approval.action}</span>
         </p>
         <p className="text-sm leading-relaxed text-mist-300">
-          {approving
+          {approving && approval.tool_key === "document.delete"
+            ? "The file is removed from this PC and the document disappears from the list. This cannot be undone."
+            : approving
             ? "The task continues. No connector exists yet, so the approval is only recorded — nothing is sent, deleted, paid or published."
+            : approval.tool_key === "document.delete"
+            ? "Nothing is deleted. The document and its file stay."
             : "Nothing is done and the task fails with “rejected by Chairman”."}
         </p>
         {error && <ErrorBanner>{error}</ErrorBanner>}

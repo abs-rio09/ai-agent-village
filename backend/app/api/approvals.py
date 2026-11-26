@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import approvals, audit, task_runner
+from app import approvals, audit, documents, task_runner
 from app.api.tasks import AgentRef, agent_refs, descendants
 from app.db import as_utc, get_session
 from app.models import Agent, Approval, Task
@@ -32,7 +32,8 @@ class ApprovalOut(BaseModel):
     id: int
     status: ApprovalStatus
     # docs/SPEC.md §8F — what the Chairman must see before deciding:
-    agent: AgentRef | None  # requesting agent
+    agent: AgentRef | None  # requesting agent (None when the Chairman asked himself)
+    requested_by: Literal["agent", "chairman"]
     action: str  # requested action
     reason: str
     tool_key: str
@@ -63,13 +64,15 @@ class PendingCount(BaseModel):
 
 
 def _out(db: Session, rows: list[Approval]) -> list[ApprovalOut]:
-    agents = agent_refs(db, {row.agent_id for row in rows})
+    agents = agent_refs(db, {row.agent_id for row in rows if row.agent_id is not None})
     tasks = {
         task.id: task for task in db.execute(select(Task).where(Task.id.in_({row.task_id for row in rows}))).scalars()
     } if rows else {}
     result = []
     for row in rows:
-        agent, task, tool = agents.get(row.agent_id), tasks.get(row.task_id), get_tool(row.tool_key)
+        agent = agents.get(row.agent_id) if row.agent_id is not None else None
+        task, tool = tasks.get(row.task_id), get_tool(row.tool_key)
+        chairman_action = row.tool_key == documents.DELETE_ACTION  # asked for by the Chairman, not an agent
         result.append(
             ApprovalOut(
                 id=row.id,
@@ -78,7 +81,8 @@ def _out(db: Session, rows: list[Approval]) -> list[ApprovalOut]:
                 action=row.action,
                 reason=row.reason,
                 tool_key=row.tool_key,
-                tool_name=tool.name if tool is not None else row.tool_key,
+                tool_name=tool.name if tool is not None else (documents.DELETE_ACTION_NAME if chairman_action else row.tool_key),
+                requested_by="chairman" if row.agent_id is None else "agent",
                 expected_changes=row.expected_changes,
                 risk_info=row.risk_info,
                 risk=tool.risk.value if tool is not None else "SENSITIVE",
@@ -167,7 +171,7 @@ def approve(
         db,
         "approval.approved",
         actor=audit.chairman(auth.user.username),
-        agent=db.get(Agent, approval.agent_id),
+        agent=db.get(Agent, approval.agent_id) if approval.agent_id is not None else None,
         task_id=task.id,
         tool_key=approval.tool_key,
         decision="approved",
@@ -210,7 +214,7 @@ def reject(
         db,
         "approval.rejected",
         actor=audit.chairman(auth.user.username),
-        agent=db.get(Agent, approval.agent_id),
+        agent=db.get(Agent, approval.agent_id) if approval.agent_id is not None else None,
         task_id=task.id,
         tool_key=approval.tool_key,
         decision="rejected",

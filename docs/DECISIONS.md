@@ -144,3 +144,29 @@ Decided by the owner on 2026-11-17 ("no delay"); it replaces the 10 s polling of
 - **Map names are never cut** if two lines or a smaller size can show them whole
   (`fitLabel` in `components/map/layout.ts`); the full name is always in the title. A Ward whose
   name is just its number is labelled "Ward 3", not "Ward 3: Ward 3" (`Ward.label`).
+
+## Documents (M6)
+
+**D-M6-01: Document upload uses FastAPI UploadFile (multipart). Allowed new deps: pypdf, python-docx, python-multipart (pinned). python-docx brings lxml (compiled wheel) + typing_extensions — accepted.**
+Decided by the owner on 2026-11-26 (DEV-M6-A).
+
+- Pinned in `backend/requirements.txt`: `pypdf==7.2.0`, `python-docx==1.2.0`,
+  `python-multipart==0.0.34` (installed with them: lxml 6.1.3, typing_extensions 4.16.0).
+- No OCR. Document text never leaves this PC: nothing sends it to any AI provider.
+- Uploads are refused early when `Content-Length` is over `MAX_DOCUMENT_BYTES` (20 MB) + 64 KB of
+  form framing (413), or missing (411) — in the app middleware, before the body is read. The
+  exact size is checked again while the file is stored (413, nothing left behind).
+- Storage: `<documents folder>/<yyyy>/<mm>/<uuid>.<ext>`, written as a mode-600 temp file in the
+  same folder and renamed; folders are mode 700. The documents folder is `VILLAGE_DOCUMENTS_DIR`
+  or, by default, a `documents` folder next to the database (so `data/documents`, and a scratch
+  `VILLAGE_DB_PATH` never writes into the live folder). `data/documents/` is git-ignored.
+- Same sha256 = same document: UNIQUE index; a second upload answers 409 with `existing_id`.
+- Extraction is a step of the existing task worker (not a task row): one `pending` document per
+  step, after approved actions and finished parents, before new tasks. No transaction is held
+  while a file is read. Text is cut at 2 MB (UTF-8); a PDF without a text layer is `empty`.
+- Deleting a document is the Chairman's own sensitive action: it creates a task
+  (`kind = document_delete`, no agent) waiting for an approval with `tool_key = document.delete`
+  and `agent_id = NULL` (migration 0010 makes `approval.agent_id` nullable — the `approval`
+  table is rebuilt; `task` is not). Approve → the worker removes the row, then the file;
+  reject or cancel → nothing is deleted. It is not an agent tool: agents still have only the
+  `file.delete` placeholder.

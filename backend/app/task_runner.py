@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, delete, exists, func, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
-from app import approvals, audit, live, memory
+from app import approvals, audit, documents, live, memory
 from app import central_manager as manager_rules
 from app.api.agents import agent_rows_query, location_of
 from app.config import get_settings
@@ -357,8 +357,15 @@ def _resume(db: Session, task: Task) -> None:
         .order_by(Approval.id)
         .limit(1)
     ).scalar_one()
-    agent = db.get(Agent, request.agent_id)
-    assert agent is not None
+    if task.kind == documents.DELETE_TASK_KIND:  # the Chairman's own request: no agent, no tool
+        documents.carry_out_delete(db, task, request)
+        return
+    agent = db.get(Agent, request.agent_id) if request.agent_id is not None else None
+    if agent is None:
+        request.executed_at = utcnow()
+        request.result = "Not carried out: the requesting agent no longer exists."
+        _fail(db, task, "The approved action was not carried out: the requesting agent no longer exists.")
+        return
     # The agent is checked again NOW: it may have been paused, or lost the tool, since it asked.
     outcome = call_tool(db, agent, task, request.tool_key, request.args, reason=request.reason, approval=request)
     if not outcome.ok:
@@ -493,7 +500,7 @@ def _daily_report(db: Session, task: Task) -> None:
     db.commit()
 
 
-def _next_step(db: Session) -> tuple[str, Task] | None:
+def _next_step(db: Session) -> tuple[str, Task | int] | None:
     approved = db.execute(
         select(Task)
         .join(Approval, Approval.task_id == Task.id)
@@ -516,6 +523,11 @@ def _next_step(db: Session) -> tuple[str, Task] | None:
     ).scalar_one_or_none()
     if finished_parent is not None:
         return "finish", finished_parent
+    # Uploaded documents waiting for their text (M6). Before new tasks, so a busy queue cannot
+    # starve them; one document per step, so tasks are never blocked for more than one file.
+    document_id = documents.next_pending(db)
+    if document_id is not None:
+        return "extract", document_id
     waiting = db.execute(
         select(Task).where(Task.status.in_((QUEUED, ASSIGNED))).order_by(_PRIORITY_RANK, Task.id).limit(1)
     ).scalar_one_or_none()
@@ -537,7 +549,15 @@ def run_once(session_factory: sessionmaker[Session] | None = None) -> bool:
         step = _next_step(db)
         if step is None:
             return False
-        kind, task = step
+        kind, target = step
+        if isinstance(target, int):  # "extract": a document, not a task
+            try:
+                documents.extract_one(db, target)
+            except Exception as exc:  # noqa: BLE001  (a broken file must never stop the queue)
+                log.exception("document %s: text extraction failed", target)
+                documents.mark_failed(db, target, f"Internal error while reading the file ({type(exc).__name__}).")
+            return True
+        task = target
         task_id = task.id
         try:
             steps = {
@@ -609,7 +629,7 @@ class TaskWorker:
         self._thread = None
 
     def _on_commit(self, topics: frozenset[str]) -> None:
-        if "tasks" in topics or "approvals" in topics:
+        if "tasks" in topics or "approvals" in topics or "documents" in topics:
             self._wake.set()
 
     def _loop(self) -> None:

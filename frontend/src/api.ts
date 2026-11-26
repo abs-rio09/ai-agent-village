@@ -383,6 +383,8 @@ export interface Approval {
   id: number;
   status: ApprovalStatus;
   agent: AgentRef | null;
+  /** "chairman": you asked yourself (for example deleting a document); there is no agent. */
+  requested_by?: "agent" | "chairman";
   action: string;
   reason: string;
   tool_key: string;
@@ -559,6 +561,45 @@ function query(params: Record<string, string | number | boolean | null | undefin
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
+export type ExtractStatus = "pending" | "ok" | "empty" | "failed";
+
+export interface DocumentEntry {
+  id: number;
+  title: string;
+  original_filename: string;
+  mime: string;
+  ext: "pdf" | "docx" | "txt" | "md";
+  size_bytes: number;
+  sha256: string;
+  upazila: { id: number; name: string } | null;
+  office: { id: number; name: string } | null;
+  extract_status: ExtractStatus;
+  extract_error: string | null;
+  page_count: number | null;
+  text_chars: number | null;
+  uploaded_by: string;
+  created_at: string;
+  /** An open delete request (Approval Center), if any. */
+  delete_approval_id: number | null;
+}
+
+export interface DocumentUpload {
+  file: File;
+  title?: string;
+  upazila_id?: number | null;
+  office_id?: number | null;
+}
+
+export interface DeleteRequested {
+  status: "pending_approval";
+  approval_id: number;
+  task_id: number;
+}
+
+/** Same limit as the backend (documents.MAX_DOCUMENT_BYTES). */
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+export const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".txt", ".md"] as const;
+
 export class ApiError extends Error {
   readonly status: number;
   /** Server-side validation messages keyed by field name (e.g. "password"). */
@@ -639,6 +680,32 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
     throw parseError(response.status, data);
   }
   return data as T;
+}
+
+/** Multipart upload (the JSON `request` helper cannot send files). */
+async function uploadDocument(input: DocumentUpload): Promise<DocumentEntry> {
+  const form = new FormData();
+  form.append("file", input.file, input.file.name);
+  if (input.title?.trim()) form.append("title", input.title.trim());
+  if (input.upazila_id != null) form.append("upazila_id", String(input.upazila_id));
+  if (input.office_id != null) form.append("office_id", String(input.office_id));
+  let response: Response;
+  try {
+    response = await fetch("/api/documents", { method: "POST", credentials: "include", headers: { Accept: "application/json" }, body: form });
+  } catch {
+    throw new ApiError(0, "Cannot reach the Village server. Is it running? (./village status)");
+  }
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    if (response.status === 401) unauthorizedHandler?.();
+    throw parseError(response.status, data);
+  }
+  return data as DocumentEntry;
 }
 
 export const api = {
@@ -736,6 +803,13 @@ export const api = {
   createSchedule: (input: ScheduleInput) => request<Schedule>("POST", "/api/schedules", input),
   scheduleAction: (id: number, action: "pause" | "resume") => request<Schedule>("POST", `/api/schedules/${id}/${action}`),
   deleteSchedule: (id: number) => request<{ deleted: boolean }>("DELETE", `/api/schedules/${id}`),
+
+  // documents (M6)
+  documents: (filter: { upazila_id?: number | null; office_id?: number | null } = {}) =>
+    request<DocumentEntry[]>("GET", `/api/documents${query(filter)}`),
+  uploadDocument,
+  deleteDocument: (id: number) => request<DeleteRequested>("DELETE", `/api/documents/${id}`),
+  documentDownloadUrl: (id: number) => `/api/documents/${id}/download`,
 };
 
 /** A message fit for the user from anything a failed call can throw. */

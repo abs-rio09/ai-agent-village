@@ -2,7 +2,7 @@
 
 Open pages hold one stream of GET /api/events. A hint names a topic and nothing else:
 
-    tasks | approvals | agents | org | activity
+    tasks | approvals | agents | org | activity | documents
 
 The page then asks the normal API again, so no data ever travels on the stream and every
 permission check stays where it was.
@@ -29,7 +29,7 @@ from sqlalchemy.orm import ORMExecuteState, Session
 
 log = logging.getLogger("village.live")
 
-TOPICS = ("tasks", "approvals", "agents", "org", "activity")
+TOPICS = ("tasks", "approvals", "agents", "org", "activity", "documents")
 MIN_INTERVAL = 0.25  # seconds between two hints of the same topic
 MAX_STREAMS = 20
 
@@ -47,6 +47,7 @@ TABLE_TOPICS: dict[str, tuple[str, ...]] = {
     "ward": ("org",),
     "office": ("org",),
     "audit_log": ("activity",),
+    "document": ("documents",),
 }
 
 

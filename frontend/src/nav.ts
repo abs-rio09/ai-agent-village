@@ -92,7 +92,9 @@ export const NAV_GROUPS: NavGroup[] = [
     pages: [
       // Built early by M4: the three memory scopes. Knowledge search over documents is still M6.
       { id: "memory", path: "/memory", label: "Memory & Knowledge Center", icon: Brain, milestone: 6, builtEarly: true, blurb: "Review and delete Village, Upazila and Agent memories." },
-      { id: "documents", path: "/documents", label: "Document Manager", icon: FileText, milestone: 6, blurb: "Upload, organise and search local documents." },
+      // Built early by M6 Part A: upload, list, download, delete (with approval). The full Document
+      // Manager (search, notes, summaries, viewer) is M6 Part C.
+      { id: "documents", path: "/documents", label: "Documents", icon: FileText, milestone: 6, builtEarly: true, blurb: "Upload, organise and search local documents." },
     ],
   },
   {

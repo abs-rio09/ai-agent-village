@@ -20,12 +20,15 @@ from app import __version__
 from app.api import api_router
 from app.config import get_settings
 from app.db import get_engine
+from app.documents import MAX_DOCUMENT_BYTES
 from app.live import broadcaster
 from app.scheduler import get_scheduler
 from app.seed import seed_if_migrated
 from app.task_runner import TaskWorker
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Room for the multipart framing and the small form fields around an uploaded document.
+_UPLOAD_FORM_OVERHEAD = 64 * 1024
 _LOOPBACK_PEERS = {"127.0.0.1", "::1"}
 
 
@@ -156,6 +159,14 @@ def create_app() -> FastAPI:
             origin = request.headers.get("origin")
             if origin is not None and urlsplit(origin).netloc.lower() != public_host.lower():
                 return JSONResponse(status_code=403, content={"detail": "Cross-origin request rejected"})
+        # Uploads: refuse an oversized body BEFORE it is read and spooled to disk.
+        if request.method == "POST" and request.url.path == "/api/documents":
+            length = request.headers.get("content-length")
+            if length is None or not length.isdigit():
+                return JSONResponse(status_code=411, content={"detail": "The upload needs a Content-Length."})
+            if int(length) > MAX_DOCUMENT_BYTES + _UPLOAD_FORM_OVERHEAD:
+                limit_mb = MAX_DOCUMENT_BYTES // (1024 * 1024)
+                return JSONResponse(status_code=413, content={"detail": f"The file is larger than {limit_mb} MB."})
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
