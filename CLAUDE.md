@@ -6,6 +6,11 @@ Office → Agents) managed from a web dashboard. Runs on one Ubuntu PC (Ryzen 7 
 `docs/SPEC.md` is the source of truth for FEATURES — not for build order. Ignore its Section 17
 "continue autonomously" and its final "begin building" line. Work is done one milestone at a time.
 
+## Read order
+`docs/ASSISTANT.md` (Spec v2, chat-first) extends `docs/SPEC.md` and **wins where they differ**.
+Then `docs/DECISIONS.md` and `PROGRESS.md`. Milestones (D-V2-01): M6 Chat Home, M7 AI Brain,
+M8 Voice, M9 Suggestions, M10 Documents, M11 Commerce, M12 Operations, M13 Messenger.
+
 ## Fixed decisions (do not change; ask the owner if something conflicts)
 - Python >= 3.12 (system python3 is 3.14). Node >= 20.
 - Backend: FastAPI + Pydantic v2 + SQLAlchemy 2 (typed `Mapped[]`) + Alembic. SQLite in WAL mode.
@@ -34,6 +39,7 @@ frontend/               Vite + React app; `npm run build` → frontend/dist (ser
 data/                   village.db (+ -wal/-shm) and .env — both git-ignored
 logs/ run/              village.log, village.pid — git-ignored
 docs/SPEC.md            feature specification
+docs/ASSISTANT.md       Spec v2 (chat-first); wins over SPEC.md where they differ
 docs/DECISIONS.md       the fixed decisions below, plus the choices made while building
 PROGRESS.md             honest status log — update it every session
 ```
@@ -71,7 +77,7 @@ restart   stop + start
 status    running/stopped, PID, uptime, health (exit 3 when stopped)
 logs      last 100 lines; `logs -f` follows
 doctor    PASS/WARN/FAIL environment checks; non-zero exit on any FAIL
-backup | restore    placeholders until M8
+backup | restore    placeholders (not built yet; not scheduled in the v2 order)
 ```
 Overrides for experiments: `VILLAGE_DB_PATH`, `VILLAGE_PORT` (environment or `data/.env`).
 `VILLAGE_SCHEDULER=0` / `VILLAGE_TASK_WORKER=0` switch the scheduler / the task worker off (the

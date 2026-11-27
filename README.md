@@ -31,14 +31,18 @@ Built one milestone at a time. Each milestone is tested before the next one star
 | **M3** | Agents and tasks: agent registry and templates, Demo provider, Central Manager routing, task queue, delegation | ✅ Built, tested (owner sign-off on the live install pending) |
 | **M4** | Control: tool registry, enforced permissions, approvals, audit log, memory scopes, scheduler | ✅ Built, tested (owner sign-off on the live install pending) |
 | **M5** | Dashboard & map: real overview numbers, recent activity, robot avatars, interactive village map | ✅ Built, tested (owner sign-off on the live install pending) |
-| **M6** | Knowledge and documents (the three memory scopes were built in M4) | ⏳ Planned |
-| **M7** | Commerce and integrations | ⏳ Planned |
-| **M8** | Reports, settings, backup and restore, system health | ⏳ Planned |
-| **M9** | Real AI providers and their settings, agent chat, communication history, release hardening | ⏳ Planned |
+| **M6** | Chat Home: chat as the home page; the pages above move under "Control Room" | ⏳ Planned |
+| **M7** | AI Brain: one provider interface (Demo / local Ollama / Claude API) | ⏳ Planned |
+| **M8** | Voice: push-to-talk, local speech-to-text | ⏳ Planned |
+| **M9** | Suggestions: inbox, daily brief, feedback | ⏳ Planned |
+| **M10** | Documents: upload, storage and text extraction are built (not yet accepted by the owner); search, notes and reports are planned | 🚧 Partly built |
+| **M11** | Commerce | ⏳ Planned |
+| **M12** | Operations | ⏳ Planned |
+| **M13** | Messenger | ⏳ Planned |
 
-✅ done · 🚧 in progress · ⏳ planned. Nothing is in progress right now. The split of M6–M9 is
-provisional and may change. [`PROGRESS.md`](PROGRESS.md) is the detailed, honest log, including
-known issues.
+✅ done · 🚧 in progress · ⏳ planned. The plan is chat-first since 2026-11-26 (see
+[`docs/ASSISTANT.md`](docs/ASSISTANT.md)). [`PROGRESS.md`](PROGRESS.md) is the detailed, honest
+log, including known issues.
 
 ## Features (working today)
 
@@ -222,8 +226,8 @@ something is missing, `./village doctor` says what and prints the exact command 
 | `./village status` | Running or stopped, PID, uptime, health. |
 | `./village logs` | Last 100 log lines; `logs -f` follows. |
 | `./village doctor` | PASS / WARN / FAIL environment checks. |
-| `./village backup` | ⏳ Planned (M8) |
-| `./village restore` | ⏳ Planned (M8) |
+| `./village backup` | ⏳ Planned |
+| `./village restore` | ⏳ Planned |
 
 Port already taken? `VILLAGE_PORT=8010 ./village start`.
 
@@ -301,13 +305,11 @@ ai-agent-village/
 
 ## Roadmap
 
-All of this is **planned, not built**. The order and grouping may change.
-
-- **M6**: local document upload and search, and the document tools for agents.
-- **M7**: products, inventory and orders; Messenger integration in a sandbox mode.
-- **M8**: reports, application settings, backup and restore, system health and logs.
-- **M9**: real AI providers (Ollama, Anthropic) and their settings, agent chat, a communication
-  history page, release hardening.
+The village is becoming **chat-first** ([`docs/ASSISTANT.md`](docs/ASSISTANT.md)): a simple chat
+as the home page, with today's pages one click away in a "Control Room". The planned order is
+M6 Chat Home, M7 AI Brain, M8 Voice, M9 Suggestions, M10 Documents, M11 Commerce, M12 Operations
+and M13 Messenger. None of M6–M9 or M11–M13 is built yet; of M10, only document upload, storage
+and text extraction exist. Which AI provider will be the main one is not decided yet.
 
 ## How it was built
 

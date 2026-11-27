@@ -48,7 +48,29 @@ yet accepted by the owner.** Migration **0010**. New pinned deps per **D-M6-01**
 python-docx 1.2.0 (+ lxml 6.1.3, typing_extensions), python-multipart 0.0.34. Checked with the
 test suites, on scratch servers (ports 8013/8014) and in headless Chrome. **The owner checks below
 are NOT owner-tested.** ⚠ During the final check the assistant's `./village stop` (meant for a
-scratch server) **stopped the live village on port 8000** — see "Last session".
+scratch server) **stopped the live village on port 8000**. On 2026-11-27 the assistant ran
+`./village setup && ./village start` at the owner's request: the live database is at **0010** and
+the village is running again. The commit was pushed (`7c525ab`) the same day.
+
+**DEV-DOCS-02 — v2 chat-first spec (docs only)**: `docs/ASSISTANT.md` added; it extends
+`docs/SPEC.md` and wins where they differ. Decisions D-V2-01..04 and D-AI-01 (PENDING) are in
+`docs/DECISIONS.md`. No application code changed.
+
+## Roadmap (v2, D-V2-01)
+The old plan (M6 Documents, M7 Commerce, M8 Reports/Settings/Backup, M9 AI providers + chat) is
+replaced by this order. Nothing below is built unless it says so.
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | Built (see "Done") |
+| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Not started |
+| **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
+| **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
+| **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
+| **M10** | Documents (**moved from the old M6**) | Part A (upload, storage, text extraction) built as DEV-M6-A; search, notes, summaries, Document Manager, PDF reports not started |
+| **M11** | Commerce | Not started |
+| **M12** | Operations | Not started |
+| **M13** | Messenger | Not started |
 
 ## Done
 ### M1 Part A — scaffold, backend core, `./village` CLI
@@ -1303,7 +1325,8 @@ frontend), log in, then:
 8. Overview again: the four counts match.
 
 ## In progress
-- Nothing. DEV-M6-A is committed. M6 Parts B and C have not been started.
+- Nothing. DEV-DOCS-02 is committed. The old "M6 Parts B and C" (document search, notes,
+  summaries, Document Manager, PDF reports) are now part of M10 and have not been started.
 
 ## Broken & known issues
 - **`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
@@ -1386,6 +1409,14 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
+- DEV-DOCS-02 (2026-11-27), docs only: `docs/ASSISTANT.md` (the owner's Spec v2 text, verbatim);
+  D-V2-01..04 and D-AI-01 (PENDING) in `docs/DECISIONS.md`; a "Read order" note in `CLAUDE.md`;
+  the v2 roadmap in this file and in `README.md`. No application code, migration or test was
+  changed. pytest and Vitest were run anyway: pytest 478 passed + 1 skipped, Vitest 218 passed.
+- Before it, at the owner's request: `./village setup && ./village start` (live database now at
+  0010, village running on port 8000) and `git push` of `main` (5c29752..7c525ab).
+
+## Session before
 - DEV-M6-A (2026-11-26): one commit on `main`, "M6 Part A: documents upload, storage, text
   extraction", **not pushed**. pytest 478 passed + 1 skipped, Vitest 218 passed, build OK,
   `bash -n village` OK. Migration 0010; deps per D-M6-01 (the owner chose python-multipart when
@@ -1402,7 +1433,7 @@ frontend), log in, then:
 - `data/documents/` was added to `.gitignore`.
 - Not done: Parts B (FTS5 search, notes, summaries) and C (Document Manager page, PDF reports).
 
-## Session before
+## Earlier session
 - DEV-M5-FIX-01 follow-up, map labels + cleanups (2026-11-22): one commit on `main`, not pushed.
   - Items 1 and 2 (long Upazila names, "Ward 1: Ward 1") were **already done** in 5ef5a1f: the
     map wraps or shrinks long names, keeps the full name in `<title>`, and the server sends
@@ -1425,7 +1456,7 @@ frontend), log in, then:
   - Note: the live-updates work (SSE, D-UI-01) is already committed in 5ef5a1f, although this
     brief calls that decision pending. Nothing about it was changed.
 
-## Earlier session
+## Older session
 - DEV-M5-FIX-01 (2026-11-17): one commit on `main`, "M5 fix: live updates over SSE and map label
   fixes", **not pushed**. Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
   dependency. Decision D-UI-01 is in `docs/DECISIONS.md`.
