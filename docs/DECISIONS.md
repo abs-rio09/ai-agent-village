@@ -182,3 +182,23 @@ Decided by the owner on 2026-11-26 (DEV-M6-A).
 Note: "M6" in the "Documents (M6)" section above is the old numbering. That work (DEV-M6-A,
 Part A) is built; under D-V2-01 the rest of Documents (search, notes, summaries, Document
 Manager, PDF reports) is M10.
+
+## Chat Home (M6 Chat, DEV-NIGHT-01)
+
+Choices made while building (owner asleep; nothing here changes a fixed decision):
+
+- **D-M6C-01 — Tables `conversation` and `chat_message` (migration 0011).** Not `messages`:
+  `agent_message` (agent-to-agent, M3) already exists. `chat_message.agent_id` / `task_id` are
+  SET NULL, so removing an agent or a task never removes chat history; deleting a conversation
+  removes its messages (CASCADE) but never the tasks it created.
+- **D-M6C-02 — Wire format of the per-message stream (D-V2-02):** `event: token` with
+  `{"text"}`, then `event: done` with `{"message_id", "user_message_id", "provider", "task_id"}`,
+  or `event: error` with `{"detail"}`. Data is JSON, UTF-8 (Bangla is not `\u`-escaped). The
+  user's message is saved before the stream; the answer when its last piece was sent. A stream
+  the browser stops keeps the part that was sent, marked "(Stopped before the end.)".
+- **D-M6C-03 — Live hint topic `chat`** for both tables (hints only, D-UI-01 unchanged).
+- **D-M6C-04 — The Demo responder knows only `help` and `status`** (and a greeting); every other
+  question gets "Demo mode, I cannot answer open questions, I did not guess". It never calls
+  itself an AI model. The status counts are SQL counts taken at that moment.
+- **Search is plain `LIKE`** with `%`/`_` escaped; case-insensitive only for ASCII (SQLite
+  `LIKE`). Full-text search (FTS5) is not used here.

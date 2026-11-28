@@ -538,3 +538,36 @@ class Document(Base):
 
 def get_meta(session: Session, key: str) -> str | None:
     return session.execute(select(AppMeta.value).where(AppMeta.key == key)).scalar_one_or_none()
+
+
+# ---------------------------------------------------------------- chat (M6 Chat, docs/ASSISTANT.md)
+#
+# The Chairman's conversations with the Village Assistant. An assistant message names the
+# provider that answered it ("demo" today) and, when the message gave work, the task it created
+# and the agent it went to. Both links are SET NULL: chat history outlives agents and tasks.
+
+
+class Conversation(Timestamps, Base):
+    __tablename__ = "conversation"
+    __table_args__ = (Index("ix_conversation_updated_at", "updated_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_message"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant', 'system')", name="ck_chat_message_role"),
+        Index("ix_chat_message_conversation_created", "conversation_id", "created_at"),
+        Index("ix_chat_message_task_id", "task_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversation.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agent.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)

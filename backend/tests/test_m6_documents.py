@@ -526,7 +526,7 @@ def test_0010_adds_documents_and_round_trips(env: Path) -> None:
     assert rows("SELECT COUNT(*) FROM task") == [(1,)] and rows("SELECT COUNT(*) FROM approval") == [(0,)]
     assert "agent_id INTEGER NOT NULL" in _approval_sql()
     assert rows("SELECT name FROM sqlite_master WHERE name = 'document'") == []
-    command.upgrade(config, "head")
+    command.upgrade(config, "0010")
     assert check()["current"] == "0010"
 
 

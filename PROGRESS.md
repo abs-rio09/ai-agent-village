@@ -15,6 +15,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-DOCS-01** — README, screenshots, license, CI | Done. |
 | **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
 | **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
+| **M6 Chat A** — conversations + Demo streaming API | Built and committed (DEV-NIGHT-01). Migration **0011**. **NOT owner-tested.** |
 
 `origin/main` = `ec23c1e` (checked 2026-11-29 from the local remote-tracking branch, no fetch):
 everything up to the v2 docs is pushed. New chat work is committed as **"M6 Chat …"** so it is not
@@ -30,7 +31,7 @@ replaced by this order. Nothing below is built unless it says so.
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
-| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Not started |
+| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Part A (backend) built; see "M6 Chat A" |
 | **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
@@ -1129,6 +1130,34 @@ and a scratch `vite build` + `build-sw` pass (JS 486 kB, 142 kB gzip: 3 kB more)
 - A delete can be withdrawn by cancelling its task in the Task Center (or rejecting it).
 - `docs/SPEC.md`'s "Preserve source document references", search, notes, summaries and PDF
   reports are Parts B and C.
+
+### M6 Chat A — conversations + Demo streaming API (DEV-NIGHT-01 Part 3)
+- Migration **0011** (`backend/alembic/versions/0011_chat.py`): `conversation` (id, title,
+  created_at, updated_at) and `chat_message` (id, conversation_id → CASCADE, role
+  user|assistant|system, content, provider, agent_id / task_id → SET NULL, created_at), index
+  `(conversation_id, created_at)`. `app_meta.schema_version` = 11. No existing table touched.
+- `app/chat.py` (Demo responder, title, chunks, LIKE escaping) and `app/api/chat.py`:
+  `GET/POST /api/chat/conversations`, `PATCH` (rename) / `DELETE /api/chat/conversations/{id}`,
+  `GET /api/chat/conversations/{id}/messages`, `POST …/messages` → `text/event-stream`
+  (`token` … `done`, or `error`; D-M6C-02), `GET /api/chat/search?q=`. All need a session
+  (default-deny guard; tested route by route).
+- Demo responder: `help`, `status` (SQL counts of open tasks and pending approvals), a greeting;
+  everything else: "Demo mode … cannot answer open questions … did not guess". `সাহায্য` /
+  `অবস্থা` work too. Never says it is an AI model. Provider is always `demo`.
+- First message names a "New chat" (first line, ≤ 60 chars, cut at a word); a renamed chat keeps
+  its name. Live hint `chat` for both tables (`live.TABLE_TOPICS`).
+- Tests: `tests/test_m6_chat.py` (17): migration up/down/up on a temp DB, one head, 401 on every
+  chat route, CRUD, 404/422, SSE wire format and order, both messages saved with
+  provider "demo", honesty of Demo answers, status counts with a real waiting approval, Bangla
+  round trip, auto-title, error event, stopped stream, LIKE search (`%`/`_` literal, Bangla),
+  chat hints. Two older tests were adjusted for the new head/routes only:
+  `test_m2_org.py` (adds `/api/chat` to the "later routes" list) and `test_m6_documents.py`
+  (its round trip now upgrades to `0010`, its own revision, instead of "head").
+- Also checked by hand against a scratch server (`python -m app.main`, scratch DB/.env, port
+  8019 — not `./village`): tokens arrive one by one (first after 3 ms, done after 0.39 s for the
+  help text), both messages saved; a client cut after 0.12 s saved the sent part with the
+  "(Stopped before the end.)" note.
+- **NOT owner-tested.** Nothing in the browser yet (that is Part B).
 
 ## How to verify DEV-M6-A on the live village
 1. `./village setup` (installs the three new packages, migrates `data/village.db` to 0010,
