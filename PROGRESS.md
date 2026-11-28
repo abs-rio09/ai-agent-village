@@ -1,60 +1,27 @@
 # PROGRESS
 
-Milestone **M1 — Foundation**: built, committed and **accepted by the owner**. The owner verified
-it himself on the default port 8000 (wizard, dashboard, restart persistence, logout/login).
+## Status (corrected 2026-11-29 from the owner's tracker)
+This header was stale; it now follows the owner's own tracker (given in the DEV-NIGHT-01 brief).
 
-Milestone **M2 — Organization**: Parts A (backend) and B (frontend) are built and committed and
-passed the final check on a temp database and port 8012. **Not yet accepted by the owner.** The
-live village on port 8000 was rebuilt and restarted by the owner on 2026-11-12 (seen only from the
-new process and the `frontend/dist` timestamp; the assistant did not inspect it). The owner's
-confirmation of M2 has not been recorded (see "How to verify M2 on the live village").
+| Item | Status |
+| --- | --- |
+| **M1 — Foundation** | **Accepted by the owner.** |
+| **M2 — Organization** | **Accepted by the owner on 2026-11-15.** |
+| **M3 — Agents & Tasks** | **Accepted by the owner** (owner verified checks 1–5). |
+| **M4 — Control** | **Accepted by the owner on 2026-11-16.** |
+| **M5 — Dashboard & Map** | **Accepted by the owner on 2026-11-17.** |
+| **DEV-M5-FIX-01** — live updates over SSE + map labels | Built and **pushed** (5ef5a1f, 5a24b20). **Owner live check still pending.** |
+| **DEV-APP-01** — installable app (PWA) + Tailscale | Built. **Partly NOT owner-tested** (real Chrome install, Android, Tailscale). |
+| **DEV-DOCS-01** — README, screenshots, license, CI | Done. |
+| **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
+| **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
 
-**DEV-DOCS-01 — README, screenshots, license, CI**: done and committed. No application code,
-migration or test was changed. The CI workflow has **not run on GitHub yet** (nothing was pushed).
+`origin/main` = `ec23c1e` (checked 2026-11-29 from the local remote-tracking branch, no fetch):
+everything up to the v2 docs is pushed. New chat work is committed as **"M6 Chat …"** so it is not
+confused with the old documents commit.
 
-**DEV-M2-FIX-01 — max 9 wards per Union**: done and committed (see "M2 fix: max 9 wards").
-
-**DEV-APP-01 — installable app (PWA) + Tailscale**: Parts A and B are **built and committed, not
-yet accepted by the owner**. Checked in a headless Chrome and with real HTTP requests against a
-scratch server. **Installing in a real Chrome window, Android and Tailscale are not tested by
-Claude Code** — see the APP-01 sections and "How to verify APP-01 on desktop and Android".
-The live village's database is at 0006 (seen in a read-only copy on 2026-11-16, so the owner has
-run `./village setup` for APP-01); head is now 0009.
-
-Milestone **M3 — Agents & Tasks**: Parts A, B and C are **built and committed, not yet accepted
-by the owner**. Checked on a scratch database and port 8013 only; the live village on port 8000
-was not touched and still runs the older code (see "How to verify M3 on the live village").
-
-Milestone **M4 — Control**: Parts A (tool registry, permission checks, audit log), B (approvals,
-Approval Center, Audit Log page) and C (memory scopes, scheduler) are **built and committed, not yet
-accepted by the owner**. Checked with the test suites, on a scratch server (port 8013) and in a
-headless browser; the live village was not started, migrated or rebuilt. See "How to verify M4 on
-the live village" — the Demo approval phrase is **`send message to customer`**.
-
-Milestone **M5 — Dashboard & Map**: Parts A (real overview numbers, recent activity), B (robot
-avatars, agent activity) and C (interactive village map + list view) are built and committed. The
-owner's brief for DEV-M5-FIX-01 (2026-11-17) says **M5 is accepted and pushed (5c29752)**. No
-migration: the database stays at 0009.
-
-**DEV-M5-FIX-01 — live updates over SSE + map label fixes**: **built and committed, not yet
-accepted by the owner.** Pages no longer poll: the server pushes "changed" hints over
-`GET /api/events` and the pages ask again (decision D-UI-01 in `docs/DECISIONS.md`). Checked with
-the test suites and in a headless Chrome against a scratch server (port 8013); the live village on
-port 8000 was not touched. No migration, no new dependency. See "How to verify DEV-M5-FIX-01 on
-the live village".
-
-**DEV-M6-A — Documents: upload, storage, text extraction (M6 Part A)**: **built and committed, not
-yet accepted by the owner.** Migration **0010**. New pinned deps per **D-M6-01**: pypdf 7.2.0,
-python-docx 1.2.0 (+ lxml 6.1.3, typing_extensions), python-multipart 0.0.34. Checked with the
-test suites, on scratch servers (ports 8013/8014) and in headless Chrome. **The owner checks below
-are NOT owner-tested.** ⚠ During the final check the assistant's `./village stop` (meant for a
-scratch server) **stopped the live village on port 8000**. On 2026-11-27 the assistant ran
-`./village setup && ./village start` at the owner's request: the live database is at **0010** and
-the village is running again. The commit was pushed (`7c525ab`) the same day.
-
-**DEV-DOCS-02 — v2 chat-first spec (docs only)**: `docs/ASSISTANT.md` added; it extends
-`docs/SPEC.md` and wins where they differ. Decisions D-V2-01..04 and D-AI-01 (PENDING) are in
-`docs/DECISIONS.md`. No application code changed.
+The details of each milestone are below under "Done". Older lines further down that say "not yet
+accepted" or "not pushed" are history from the session that wrote them.
 
 ## Roadmap (v2, D-V2-01)
 The old plan (M6 Documents, M7 Commerce, M8 Reports/Settings/Backup, M9 AI providers + chat) is
@@ -62,7 +29,7 @@ replaced by this order. Nothing below is built unless it says so.
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | Built (see "Done") |
+| M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
 | **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Not started |
 | **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
@@ -1323,6 +1290,17 @@ frontend), log in, then:
    "Add ward" button, only "Maximum 9 wards per Union"; delete a ward → the button comes back.
 7. Tab "Templates" → Business Upazila → fill in ward names → Save → generate Business.
 8. Overview again: the four counts match.
+
+## Health check 2026-11-29 (DEV-NIGHT-01 Part 1)
+- pytest: **478 passed, 1 skipped** (shellcheck not installed), 94 s.
+- Vitest: **218 passed** (16 files).
+- `npm run build`: OK (`tsc --noEmit` clean; JS bundle 496.8 kB, 144.0 kB gzip; service worker
+  precaches 10 files).
+- Alembic: **one head, `0010`**. `bash -n village`: OK. `git status`: clean before this session.
+- The live village was **not running** at the time of the check (no uvicorn process). It was not
+  started, migrated or touched; `frontend/dist` was rebuilt by `npm run build` (same code).
+- Odd, not fixed (harmless): Starlette's TestClient deprecation warning about `httpx2` (already
+  listed under "Broken & known issues"). Nothing else.
 
 ## In progress
 - Nothing. DEV-DOCS-02 is committed. The old "M6 Parts B and C" (document search, notes,
