@@ -22,6 +22,8 @@ import type {
 interface MockReply {
   status?: number;
   body: unknown;
+  /** A ready-made Response (for example a text/event-stream); `body` is then ignored. */
+  raw?: Response;
 }
 type MockRoute = MockReply | ((init: RequestInit | undefined) => MockReply);
 
@@ -45,7 +47,8 @@ export function mockFetch(routes: Record<string, MockRoute>) {
     }
     calls.push({ key, init, json: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     const reply = typeof route === "function" ? route(init) : route;
-    return new Response(JSON.stringify(reply.body), {
+    if (reply.raw) return reply.raw;
+    return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), {
       status: reply.status ?? 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -489,5 +492,36 @@ export function makeAuditPage(items: AuditEntry[], overrides: Partial<AuditPage>
     offset: 0,
     actions: Array.from(new Set(items.map((item) => item.action))).sort(),
     ...overrides,
+  };
+}
+
+/**
+ * A text/event-stream response the test feeds piece by piece (the chat answer, D-V2-02).
+ * Aborting the request's signal fails the stream like a real browser does.
+ */
+export function sseResponse(signal?: AbortSignal | null) {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  let closed = false;
+  signal?.addEventListener("abort", () => {
+    if (closed) return;
+    closed = true;
+    controller.error(new DOMException("The operation was aborted.", "AbortError"));
+  });
+  return {
+    response: new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } }),
+    send(event: string, data: unknown) {
+      if (!closed) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      controller.close();
+    },
   };
 }

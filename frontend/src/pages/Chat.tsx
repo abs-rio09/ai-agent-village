@@ -1,0 +1,495 @@
+// Chat home (M6 Chat, docs/ASSISTANT.md §3–4): conversation list on the left, the chat in the
+// middle, a small status strip on top. Answers stream from POST …/messages (D-V2-02); the page
+// itself stays live with useLive (D-UI-01), never with its own timer.
+
+import { ListChecks, MessageSquarePlus, PanelLeft, Pencil, Search, SendHorizontal, ShieldCheck, Square, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Link, useSearchParams } from "react-router";
+
+import { api, errorMessage, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
+import { Dialog } from "../components/Dialog";
+import Markdown from "../components/Markdown";
+import { Button, ErrorBanner, cx } from "../components/ui";
+import { useIsMobile } from "../hooks";
+import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
+
+// ---------------------------------------------------------------- small pieces
+
+const PROVIDER_LABEL: Record<string, string> = { demo: "Demo", ollama: "Local model", anthropic: "Claude API" };
+
+export function ProviderBadge({ provider }: { provider: string | null }) {
+  if (!provider) return null;
+  return (
+    <span
+      data-testid="provider-badge"
+      title="Which AI brain answered"
+      className="rounded border border-night-600 px-1.5 font-mono text-[10px] uppercase tracking-wide text-mist-400"
+    >
+      {PROVIDER_LABEL[provider] ?? provider}
+    </span>
+  );
+}
+
+function StatusStrip() {
+  const [stats, setStats] = useState<OverviewStats | null>(null);
+  const [failed, setFailed] = useState(false);
+  const live = useLiveStatus();
+  useLive(["tasks", "approvals"], async () => {
+    try {
+      setStats(await api.statsOverview());
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  });
+  const value = (n: number | undefined) => (stats && !failed ? String(n) : "—");
+  return (
+    <div data-testid="status-strip" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-night-700 px-4 py-2 text-xs text-mist-300">
+      <Link to="/tasks" className="inline-flex items-center gap-1.5 hover:text-mist-50">
+        <ListChecks size={13} aria-hidden="true" />
+        Running tasks <span data-testid="strip-running" className="font-mono font-semibold text-mist-50">{value(stats?.running_tasks)}</span>
+      </Link>
+      <Link to="/approvals" className="inline-flex items-center gap-1.5 hover:text-mist-50">
+        <ShieldCheck size={13} aria-hidden="true" />
+        Pending approvals{" "}
+        <span data-testid="strip-approvals" className={cx("font-mono font-semibold", stats && stats.pending_approvals > 0 ? "text-lantern-300" : "text-mist-50")}>
+          {value(stats?.pending_approvals)}
+        </span>
+      </Link>
+      <span className="ml-auto font-mono text-[10px] text-mist-500">{LIVE_TEXT[live]}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the conversation list
+
+function ConversationList({
+  conversations,
+  activeId,
+  onOpen,
+  onNew,
+  onRename,
+  onDelete,
+}: {
+  conversations: Conversation[] | null;
+  activeId: number | null;
+  onOpen: (id: number) => void;
+  onNew: () => void;
+  onRename: (conversation: Conversation, title: string) => Promise<void>;
+  onDelete: (conversation: Conversation) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<ChatSearchHit[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setHits(null);
+      setSearchError(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .searchChats(q)
+        .then((found) => !cancelled && (setHits(found), setSearchError(null)))
+        .catch((cause: unknown) => !cancelled && setSearchError(errorMessage(cause)));
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
+  async function saveRename(conversation: Conversation) {
+    const title = draft.trim();
+    if (title && title !== conversation.title) await onRename(conversation, title);
+    setEditing(null);
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="space-y-2 p-3">
+        <Button className="w-full" icon={<MessageSquarePlus size={16} aria-hidden="true" />} onClick={onNew}>
+          New chat
+        </Button>
+        <label className="relative block">
+          <span className="sr-only">Search chats</span>
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-mist-500" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search chats"
+            className="w-full rounded-lg border border-night-600 bg-night-900 py-2 pl-8 pr-2 text-sm text-mist-100 placeholder:text-mist-500 focus:border-lantern-400 focus:outline-none"
+          />
+        </label>
+      </div>
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {searchError && <p role="alert" className="px-2 text-xs text-clay-300">{searchError}</p>}
+        {hits !== null ? (
+          <ul aria-label="Search results" className="space-y-0.5">
+            {hits.length === 0 && <li className="px-2 py-1 text-xs text-mist-500">No chat contains “{query.trim()}”.</li>}
+            {hits.map((hit) => (
+              <li key={`${hit.conversation_id}-${hit.message_id ?? "t"}`}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(hit.conversation_id)}
+                  className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-night-800"
+                >
+                  <span className="block truncate text-[13px] text-mist-100">{hit.title}</span>
+                  <span className="block truncate text-[11px] text-mist-500">{hit.snippet}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : conversations === null ? (
+          <p className="px-2 text-xs text-mist-500">Loading chats…</p>
+        ) : conversations.length === 0 ? (
+          <p className="px-2 text-xs text-mist-500">No chats yet.</p>
+        ) : (
+          <ul aria-label="Chats" className="space-y-0.5">
+            {conversations.map((conversation) => (
+              <li key={conversation.id} className="group relative">
+                {editing === conversation.id ? (
+                  <input
+                    autoFocus
+                    aria-label="New name"
+                    value={draft}
+                    maxLength={120}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") void saveRename(conversation);
+                      if (event.key === "Escape") setEditing(null);
+                    }}
+                    onBlur={() => void saveRename(conversation)}
+                    className="w-full rounded-lg border border-lantern-400 bg-night-900 px-2 py-1.5 text-[13px] text-mist-50 focus:outline-none"
+                  />
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-current={conversation.id === activeId ? "true" : undefined}
+                      onClick={() => onOpen(conversation.id)}
+                      className={cx(
+                        "w-full truncate rounded-lg py-1.5 pl-2 pr-16 text-left text-[13px] transition mobile:min-h-11",
+                        conversation.id === activeId ? "bg-night-700/80 text-mist-50" : "text-mist-300 hover:bg-night-800 hover:text-mist-50",
+                      )}
+                    >
+                      {conversation.title}
+                    </button>
+                    <span className="absolute right-1 top-1/2 flex -translate-y-1/2 gap-0.5 opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+                      <button
+                        type="button"
+                        aria-label={`Rename ${conversation.title}`}
+                        onClick={() => {
+                          setDraft(conversation.title);
+                          setEditing(conversation.id);
+                        }}
+                        className="grid size-7 place-items-center rounded text-mist-400 hover:bg-night-700 hover:text-mist-50"
+                      >
+                        <Pencil size={12} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${conversation.title}`}
+                        onClick={() => onDelete(conversation)}
+                        className="grid size-7 place-items-center rounded text-mist-400 hover:bg-night-700 hover:text-clay-300"
+                      >
+                        <Trash2 size={12} aria-hidden="true" />
+                      </button>
+                    </span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- messages
+
+function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content" | "provider" | "task_id"> & { streaming?: boolean } }) {
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div data-testid="user-message" className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-night-700 px-3.5 py-2 text-[15px] text-mist-50">
+          {message.content}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="assistant-message" className="max-w-[92%] text-[15px] text-mist-100">
+      <div className="mb-1 flex items-center gap-2">
+        <span className="text-xs font-semibold text-lantern-300">Village Assistant</span>
+        <ProviderBadge provider={message.provider} />
+        {message.streaming && <span className="text-[11px] text-mist-500">writing…</span>}
+      </div>
+      <Markdown text={message.content} />
+    </div>
+  );
+}
+
+interface Pending {
+  user: string;
+  answer: string;
+  provider: string | null;
+}
+
+// ---------------------------------------------------------------- the page
+
+export default function ChatPage() {
+  const [params, setParams] = useSearchParams();
+  const activeId = Number(params.get("c")) || null;
+  const isMobile = useIsMobile();
+  const [listOpen, setListOpen] = useState(false);
+  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [busy, setBusy] = useState(false);
+  // What the last answer ended with, if not a normal "done": an error, or a Stop.
+  const [notice, setNotice] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [deleting, setDeleting] = useState<Conversation | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const streaming = useRef<AbortController | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const open = useCallback(
+    (id: number | null) => {
+      setParams(id === null ? {} : { c: String(id) });
+      setListOpen(false);
+    },
+    [setParams],
+  );
+
+  const loadConversations = useCallback(async () => {
+    try {
+      setConversations(await api.conversations());
+    } catch (cause) {
+      setLoadError(errorMessage(cause));
+    }
+  }, []);
+
+  const loadMessages = useCallback(async () => {
+    if (activeId === null) {
+      setMessages([]);
+      return;
+    }
+    if (streaming.current) return; // the stream shows it; asked again when it ends
+    try {
+      setMessages(await api.chatMessages(activeId));
+      setLoadError(null);
+    } catch (cause) {
+      setLoadError(errorMessage(cause));
+    }
+  }, [activeId]);
+
+  useEffect(() => setNotice(null), [activeId]);
+  useLive(["chat"], loadConversations);
+  useLive(["chat"], loadMessages, activeId ?? 0);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView?.({ block: "end" });
+  }, [messages, pending?.answer]);
+
+  async function send(event?: FormEvent) {
+    event?.preventDefault();
+    const content = text.trim();
+    if (!content || busy) return;
+    let id = activeId;
+    try {
+      if (id === null) {
+        const created = await api.createConversation();
+        id = created.id;
+        open(id);
+      }
+    } catch (cause) {
+      setLoadError(errorMessage(cause));
+      return;
+    }
+    const controller = new AbortController();
+    streaming.current = controller;
+    setBusy(true);
+    setNotice(null);
+    setText("");
+    setPending({ user: content, answer: "", provider: null });
+    let failure: string | null = null;
+    try {
+      await api.streamChat(
+        id,
+        content,
+        {
+          onToken: (piece) => setPending((now) => (now ? { ...now, answer: now.answer + piece } : now)),
+          onDone: (done) => setPending((now) => (now ? { ...now, provider: done.provider } : now)),
+          onError: (detail) => {
+            failure = detail;
+          },
+        },
+        controller.signal,
+      );
+    } catch (cause) {
+      failure = errorMessage(cause);
+    }
+    streaming.current = null;
+    if (controller.signal.aborted) setNotice("Stopped. The part shown so far is kept in this chat.");
+    else if (failure) setNotice(failure);
+    try {
+      setMessages(await api.chatMessages(id));
+    } catch (cause) {
+      setLoadError(errorMessage(cause));
+    }
+    setPending(null);
+    setBusy(false);
+    void loadConversations();
+  }
+
+  function stop() {
+    streaming.current?.abort();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send();
+    }
+  }
+
+  async function rename(conversation: Conversation, title: string) {
+    try {
+      await api.renameConversation(conversation.id, title);
+      await loadConversations();
+    } catch (cause) {
+      setLoadError(errorMessage(cause));
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    try {
+      await api.deleteConversation(deleting.id);
+      if (deleting.id === activeId) open(null);
+      setDeleting(null);
+      setDeleteError(null);
+      await loadConversations();
+    } catch (cause) {
+      setDeleteError(errorMessage(cause));
+    }
+  }
+
+  const active = conversations?.find((conversation) => conversation.id === activeId) ?? null;
+  const list = (
+    <ConversationList
+      conversations={conversations}
+      activeId={activeId}
+      onOpen={open}
+      onNew={() => open(null)}
+      onRename={rename}
+      onDelete={(conversation) => {
+        setDeleteError(null);
+        setDeleting(conversation);
+      }}
+    />
+  );
+
+  return (
+    <div className="panel flex h-[calc(100dvh-8rem)] min-h-[24rem] overflow-hidden !p-0 mobile:h-[calc(100dvh-11rem-env(safe-area-inset-bottom))]">
+      {!isMobile && <aside aria-label="Conversations" className="w-64 shrink-0 border-r border-night-700">{list}</aside>}
+      {isMobile && listOpen && (
+        <div className="fixed inset-0 z-40">
+          <button type="button" aria-label="Close chats" tabIndex={-1} className="absolute inset-0 bg-black/60" onClick={() => setListOpen(false)} />
+          <aside aria-label="Conversations" className="relative flex h-full w-[85%] max-w-xs flex-col border-r border-night-700 bg-night-900">
+            <div className="flex justify-end p-1">
+              <button type="button" aria-label="Close chats" onClick={() => setListOpen(false)} className="grid size-11 place-items-center rounded-lg text-mist-300">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">{list}</div>
+          </aside>
+        </div>
+      )}
+
+      <section aria-label="Chat" className="flex min-w-0 flex-1 flex-col">
+        <StatusStrip />
+        <div className="flex items-center gap-2 border-b border-night-700 px-4 py-2">
+          {isMobile && (
+            <button type="button" aria-label="Show chats" onClick={() => setListOpen(true)} className="grid size-11 place-items-center rounded-lg text-mist-300 hover:bg-night-800">
+              <PanelLeft size={18} aria-hidden="true" />
+            </button>
+          )}
+          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-mist-50">{active?.title ?? "New chat"}</h1>
+        </div>
+
+        <div className="thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4" aria-live="polite">
+          {loadError && <ErrorBanner>{loadError}</ErrorBanner>}
+          {activeId === null && !pending && (
+            <div className="mx-auto mt-10 max-w-md text-center">
+              <p className="text-lg font-semibold text-mist-50">Ask the Village Assistant</p>
+              <p className="mt-2 text-sm text-mist-400">
+                Demo mode: fixed rules, not an AI model. Try <code className="font-mono text-lantern-200">help</code> or{" "}
+                <code className="font-mono text-lantern-200">status</code>.
+              </p>
+            </div>
+          )}
+          {messages.map((message) => (
+            <MessageView key={message.id} message={message} />
+          ))}
+          {pending && (
+            <>
+              <MessageView message={{ role: "user", content: pending.user, provider: null, task_id: null }} />
+              <MessageView message={{ role: "assistant", content: pending.answer, provider: pending.provider, task_id: null, streaming: busy }} />
+            </>
+          )}
+          {notice && !pending && <p role="status" data-testid="chat-notice" className="text-sm text-clay-300">{notice}</p>}
+          <div ref={bottom} />
+        </div>
+
+        <form onSubmit={(event) => void send(event)} className="flex items-end gap-2 border-t border-night-700 p-3">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Message</span>
+            <textarea
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={onKeyDown}
+              rows={1}
+              maxLength={8000}
+              placeholder="Message the Village Assistant…"
+              title="Enter sends, Shift+Enter starts a new line"
+              className="max-h-40 min-h-11 w-full resize-y rounded-xl border border-night-600 bg-night-900 px-3 py-2.5 text-[15px] text-mist-50 placeholder:text-mist-500 focus:border-lantern-400 focus:outline-none"
+            />
+          </label>
+          {busy ? (
+            <Button variant="ghost" icon={<Square size={14} aria-hidden="true" />} onClick={stop}>
+              Stop
+            </Button>
+          ) : (
+            <Button type="submit" disabled={!text.trim()} icon={<SendHorizontal size={16} aria-hidden="true" />}>
+              Send
+            </Button>
+          )}
+        </form>
+      </section>
+
+      {deleting && (
+        <Dialog title="Delete this chat?" onClose={() => setDeleting(null)}>
+          <p className="text-sm text-mist-300">
+            “{deleting.title}” and its messages will be removed. Tasks it created stay in the Task Center.
+          </p>
+          {deleteError && <p role="alert" className="mt-2 text-sm text-clay-300">{deleteError}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button variant="danger" onClick={() => void confirmDelete()}>Delete</Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

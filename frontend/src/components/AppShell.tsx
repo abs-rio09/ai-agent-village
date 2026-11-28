@@ -1,4 +1,4 @@
-import { Bot, Ellipsis, LayoutDashboard, ListChecks, LogOut, Menu, X, type LucideIcon } from "lucide-react";
+import { Ellipsis, LayoutDashboard, ListChecks, LogOut, Menu, MessagesSquare, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
@@ -78,11 +78,11 @@ function Brand() {
   );
 }
 
-// The phone's bottom bar: the three pages used most, plus "More" for everything else.
+// The phone's bottom bar: Chat (the home page), two Control Room pages, and "More" for everything else.
 const BOTTOM_ITEMS: Array<{ to: string; label: string; icon: LucideIcon; end?: boolean }> = [
-  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/", label: "Chat", icon: MessagesSquare, end: true },
+  { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
-  { to: "/agents", label: "Agents", icon: Bot },
 ];
 
 const BOTTOM_ITEM =

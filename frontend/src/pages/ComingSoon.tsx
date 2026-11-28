@@ -22,7 +22,7 @@ export default function ComingSoon({ page }: { page: PageDef }) {
         Nothing is shown here until the feature really exists — no sample numbers, no mock-ups.
       </p>
       <Link to="/" className="mt-8 inline-block text-sm font-medium text-lantern-300 underline-offset-4 hover:underline">
-        Back to Village Overview
+        Back to Chat
       </Link>
     </section>
   );

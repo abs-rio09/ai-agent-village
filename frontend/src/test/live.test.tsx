@@ -286,15 +286,15 @@ function renderApp(path: string) {
 describe("pages follow the stream", () => {
   it("uses ONE EventSource for the shell and every page, also after navigation", async () => {
     mockFetch(appRoutes([CENTRAL_MANAGER, SUMI]));
-    const user = renderApp("/");
+    const user = renderApp("/overview");
     await screen.findByTestId("stat-agents");
     await waitFor(() => expect(screen.getByTestId("live-status")).toHaveTextContent(/^live$/));
     expect(MockEventSource.instances).toHaveLength(1);
 
     const nav = screen.getByRole("navigation", { name: "Village pages" });
-    await user.click(within(nav).getByRole("link", { name: /Agent Management/ }));
+    await user.click(within(nav).getByRole("link", { name: "Agents" }));
     await screen.findByRole("group", { name: "Agents" });
-    await user.click(within(nav).getByRole("link", { name: /Interactive Village Map|Village Map/ }));
+    await user.click(within(nav).getByRole("link", { name: "Map" }));
     await screen.findByRole("heading", { name: "Interactive Village Map" });
     expect(MockEventSource.instances).toHaveLength(1); // the same stream all the way
     expect(MockEventSource.active).toHaveLength(1);

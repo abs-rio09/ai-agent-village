@@ -7,7 +7,7 @@ import { PageHeader, plural } from "../components/org";
 import { Button, ErrorBanner } from "../components/ui";
 
 // Application Settings. Only "Devices & sessions" exists so far (built for the installable app,
-// DEV-APP-01); the other settings of this page arrive in M8 and are not faked here.
+// DEV-APP-01); the other settings of this page arrive in M12 (v2 order) and are not faked here.
 
 function DevicesAndSessions({ timezone }: { timezone?: string }) {
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
@@ -141,7 +141,7 @@ export default function SettingsPage({ timezone }: { timezone?: string }) {
       <PageHeader
         eyebrow="System"
         title="Application Settings"
-        intro="Which devices are logged in to your village. The other settings of this page — village name, timezone and password — are not built yet (coming in M8)."
+        intro="Which devices are logged in to your village. The other settings of this page — village name, timezone and password — are not built yet (coming in M12)."
       />
       <DevicesAndSessions timezone={timezone} />
     </div>

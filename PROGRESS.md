@@ -16,6 +16,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
 | **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
 | **M6 Chat A** — conversations + Demo streaming API | Built and committed (DEV-NIGHT-01). Migration **0011**. **NOT owner-tested.** |
+| **M6 Chat B** — chat home page + Control Room nav | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
 
 `origin/main` = `ec23c1e` (checked 2026-11-29 from the local remote-tracking branch, no fetch):
 everything up to the v2 docs is pushed. New chat work is committed as **"M6 Chat …"** so it is not
@@ -31,7 +32,7 @@ replaced by this order. Nothing below is built unless it says so.
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
-| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Part A (backend) built; see "M6 Chat A" |
+| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A (backend) and B (page + nav) built; see "M6 Chat A/B" |
 | **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
@@ -1158,6 +1159,50 @@ and a scratch `vite build` + `build-sw` pass (JS 486 kB, 142 kB gzip: 3 kB more)
   help text), both messages saved; a client cut after 0.12 s saved the sent part with the
   "(Stopped before the end.)" note.
 - **NOT owner-tested.** Nothing in the browser yet (that is Part B).
+
+### M6 Chat B — chat home page + Control Room nav (DEV-NIGHT-01 Part 4)
+- **`/` is the Chat** (`frontend/src/pages/Chat.tsx`): conversation list left (New chat, rename
+  in place, delete with a confirm dialog that says tasks stay, search with 250 ms debounce over
+  `/api/chat/search`), chat in the middle, status strip on top (running tasks and pending
+  approvals from `/api/stats/overview`, live on the `tasks` / `approvals` hints, "live" text from
+  the real stream state). The open conversation is in the address (`/?c=<id>`).
+- Answers stream through `fetch` + a `ReadableStream` reader (`api.streamChat`, parses the
+  `token` / `done` / `error` events); **Stop** aborts the request (the server keeps the part sent
+  — Part A). Enter sends, Shift+Enter new line. A "Demo" provider badge on every assistant
+  message (Demo / Local model / Claude API labels ready, only Demo exists).
+- **In-house Markdown** (`components/Markdown.tsx`, no dependency): React elements only, never
+  `innerHTML`, so HTML stays text; links only for http(s)/mailto/in-app paths; paragraphs with
+  line breaks, `#`–`###`, bold, italic (no snake_case false hits), inline code, fenced code with
+  a Copy button ("Copied" / "Copy failed"), bullet and numbered lists. Bangla uses the existing
+  font stack (`Noto Sans Bengali`).
+- **Sidebar** (`nav.ts`): "Assistant" (Chat), "Control Room" (Overview `/overview`, Map,
+  Organization `/upazilas`, Agents, Tasks, Approvals, Memory, Schedules, Settings) and "More"
+  (Union/Ward management, Agent Profile, Audit Log, Documents, and the unbuilt pages). Unbuilt
+  pages are renumbered to the v2 order: AI Model Settings M7, Commerce ×3 M11, Reports / Backup /
+  System Health M12, Integrations M13; Communication History stays M9 (see "Needs owner
+  decision"). `BUILT_MILESTONE` = 6. The old "Agent Chat" placeholder is gone; `/chat`
+  redirects to `/`. Every old URL still works (`/upazilas`, `/unions`, `/wards`, `/audit`,
+  `/documents`, `/agents/profile`, …). Phone bottom bar: Chat, Overview, Tasks, More.
+  Overview moved from `/` to `/overview`.
+- Visible text fixed for the new numbering: Settings "coming in M12", Memory "arrive in M10".
+  **Not changed:** `pages/Documents.tsx` still says "Search, notes and summaries come in the next
+  parts of M6" (the brief says not to touch the documents code) — under v2 that is M10.
+- Tests: new `test/chat.test.tsx` (9: home + live strip, `/chat` redirect, open + Demo badge,
+  rename/delete/search, streaming render piece by piece, Stop, error event, script tag as text,
+  phone width) and `test/markdown.test.tsx` (7: script/img stay text, unsafe links refused,
+  formatting, Bangla, fenced code + Copy, copy failure, unclosed fence). Existing tests updated
+  only for the moved Overview (`/overview`) and the new labels. `test/helpers.ts`: `raw`
+  Response support, `sseResponse()`, and a 204 reply without a body.
+- Checked in a real (headless) browser against the scratch server (port 8019, scratch DB):
+  login → `/` Chat; `status` and a Bangla + `<script>` message streamed and were saved; the chat
+  was auto-titled; the script showed as text; Demo badges; the strip said "live". At 390 px the
+  list hides behind a button and the bottom bar shows Chat/Overview/Tasks/More. `/overview`,
+  `/upazilas`, `/audit`, `/documents`, `/agents/profile` load; `/chat` → `/`. Stop was **not**
+  clicked in the browser (a Demo answer streams in ~0.4 s); it is covered by the Vitest test and
+  by the curl cut in Part A.
+- `npm run build`: OK; the JS bundle is now 515 kB (149 kB gzip) and Vite prints its
+  "chunk larger than 500 kB" warning. Harmless; code-splitting would remove it (not done).
+- **NOT owner-tested.**
 
 ## How to verify DEV-M6-A on the live village
 1. `./village setup` (installs the three new packages, migrates `data/village.db` to 0010,

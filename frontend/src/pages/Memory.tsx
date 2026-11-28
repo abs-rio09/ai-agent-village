@@ -267,7 +267,7 @@ export default function Memory({ timezone }: { timezone?: string }) {
       />
       <p role="note" className="rounded-xl border border-night-600 bg-night-900/60 px-4 py-3 text-sm text-mist-300">
         Customer data never goes into Village memory — the server refuses it. A task&apos;s temporary working notes are not listed
-        here: they are deleted when the task ends. Documents and knowledge search arrive in M6.
+        here: they are deleted when the task ends. Documents and knowledge search arrive in M10.
       </p>
       {error && <ErrorBanner>{error}</ErrorBanner>}
 

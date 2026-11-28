@@ -52,17 +52,18 @@ beforeEach(() => resetPwaForTests());
 // ---------------------------------------------------------------- mobile layout
 
 describe("mobile layout (390 px)", () => {
-  it("replaces the sidebar with a bottom bar: Overview, Tasks, Agents, More", async () => {
+  it("replaces the sidebar with a bottom bar: Chat, Overview, Tasks, More", async () => {
     setViewport(390);
     mockFetch(AUTHED);
-    renderApp("/");
+    renderApp("/overview");
 
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(bar).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Overview", "Tasks", "Agents", "More"]);
-    expect(within(bar).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/");
+    expect(within(bar).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Chat", "Overview", "Tasks", "More"]);
+    expect(within(bar).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "/");
+    expect(within(bar).getByRole("link", { name: "Chat" })).not.toHaveAttribute("aria-current");
+    expect(within(bar).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/overview");
     expect(within(bar).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(within(bar).getByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/tasks");
-    expect(within(bar).getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/agents");
     for (const control of [...within(bar).getAllByRole("link"), within(bar).getByRole("button", { name: "More" })]) {
       expect(control.className).toContain("min-h-14"); // 56 px: above the 44 px touch minimum
     }
@@ -78,7 +79,7 @@ describe("mobile layout (390 px)", () => {
   it("opens the full menu as a sheet from More and closes it on navigation", async () => {
     setViewport(390);
     mockFetch(AUTHED);
-    const user = renderApp("/");
+    const user = renderApp("/overview");
 
     const more = await screen.findByRole("button", { name: "More" });
     expect(more).toHaveAttribute("aria-expanded", "false");
@@ -88,12 +89,12 @@ describe("mobile layout (390 px)", () => {
     const sheet = screen.getByRole("dialog", { name: "All pages" });
     expect(more).toHaveAttribute("aria-expanded", "true");
     const links = within(within(sheet).getByRole("navigation", { name: "Village pages" })).getAllByRole("link");
-    expect(links).toHaveLength(24); // every page of the village (the SPEC's 22 + Audit Log + Schedules)
+    expect(links).toHaveLength(24); // every page of the village (Chat + the SPEC's pages without Agent Chat + Audit Log + Schedules)
     for (const link of links) expect(link.className).toContain("min-h-11"); // 44 px touch targets
     expect(within(sheet).getByText("chairman")).toBeInTheDocument();
     expect(within(sheet).getByTestId("ai-mode-badge")).toHaveTextContent("Demo");
 
-    await user.click(within(sheet).getByRole("link", { name: /^Approval Center/ }));
+    await user.click(within(sheet).getByRole("link", { name: /^Approvals/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(screen.getByRole("main")).getByRole("heading", { name: "Approval Center" })).toBeInTheDocument();
 

@@ -600,6 +600,51 @@ export interface DeleteRequested {
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".txt", ".md"] as const;
 
+// ---- chat (M6 Chat) ----
+
+export type ChatRole = "user" | "assistant" | "system";
+
+export interface Conversation {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversation_id: number;
+  role: ChatRole;
+  content: string;
+  /** Who answered: "demo" today (D-AI-01 is pending). null for the user's own messages. */
+  provider: string | null;
+  agent_id: number | null;
+  task_id: number | null;
+  created_at: string;
+}
+
+export interface ChatSearchHit {
+  conversation_id: number;
+  title: string;
+  /** null = the conversation's title matched. */
+  message_id: number | null;
+  snippet: string;
+  created_at: string;
+}
+
+export interface ChatDone {
+  message_id: number;
+  user_message_id: number;
+  provider: string;
+  task_id: number | null;
+}
+
+export interface ChatStreamHandlers {
+  onToken: (text: string) => void;
+  onDone: (done: ChatDone) => void;
+  onError: (detail: string) => void;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   /** Server-side validation messages keyed by field name (e.g. "password"). */
@@ -708,6 +753,89 @@ async function uploadDocument(input: DocumentUpload): Promise<DocumentEntry> {
   return data as DocumentEntry;
 }
 
+/**
+ * Send a chat message and read the answer as it streams (D-V2-02): `event: token` pieces, then
+ * `event: done` — or `event: error`. Aborting `signal` (the Stop button) ends the request; the
+ * server keeps the part that was sent. Throws ApiError when the request itself is refused.
+ */
+async function streamChat(conversationId: number, content: string, handlers: ChatStreamHandlers, signal?: AbortSignal): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/chat/conversations/${conversationId}/messages`, {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+      signal,
+    });
+  } catch (cause) {
+    if (signal?.aborted) return;
+    void cause;
+    throw new ApiError(0, "Cannot reach the Village server. Is it running? (./village status)");
+  }
+  if (!response.ok) {
+    let data: unknown = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (response.status === 401) unauthorizedHandler?.();
+    throw parseError(response.status, data);
+  }
+  if (!response.body) {
+    handlers.onError("The answer could not be read.");
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finished = false;
+  const handle = (block: string) => {
+    let name = "message";
+    let data = "";
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      else if (line.startsWith("data:")) data += line.slice(5).trimStart();
+    }
+    if (!data) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(data) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (name === "token" && typeof parsed.text === "string") handlers.onToken(parsed.text);
+    else if (name === "done") {
+      finished = true;
+      handlers.onDone(parsed as unknown as ChatDone);
+    } else if (name === "error") {
+      finished = true;
+      handlers.onError(typeof parsed.detail === "string" ? parsed.detail : "The answer could not be completed.");
+    }
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let at: number;
+      while ((at = buffer.indexOf("\n\n")) >= 0) {
+        handle(buffer.slice(0, at));
+        buffer = buffer.slice(at + 2);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handle(buffer);
+  } catch (cause) {
+    if (signal?.aborted) return;
+    void cause;
+    if (!finished) handlers.onError("The connection was lost before the answer was complete.");
+    return;
+  }
+  if (!finished && !signal?.aborted) handlers.onError("The answer ended early.");
+}
+
 export const api = {
   health: () => request<Health>("GET", "/api/health"),
   setupStatus: () => request<SetupStatus>("GET", "/api/setup/status"),
@@ -810,6 +938,17 @@ export const api = {
   uploadDocument,
   deleteDocument: (id: number) => request<DeleteRequested>("DELETE", `/api/documents/${id}`),
   documentDownloadUrl: (id: number) => `/api/documents/${id}/download`,
+
+  // chat (M6 Chat)
+  conversations: () => request<Conversation[]>("GET", "/api/chat/conversations"),
+  createConversation: (title?: string) =>
+    request<Conversation>("POST", "/api/chat/conversations", title ? { title } : {}),
+  renameConversation: (id: number, title: string) =>
+    request<Conversation>("PATCH", `/api/chat/conversations/${id}`, { title }),
+  deleteConversation: (id: number) => request<null>("DELETE", `/api/chat/conversations/${id}`),
+  chatMessages: (id: number) => request<ChatMessage[]>("GET", `/api/chat/conversations/${id}/messages`),
+  searchChats: (q: string) => request<ChatSearchHit[]>("GET", `/api/chat/search${query({ q })}`),
+  streamChat,
 };
 
 /** A message fit for the user from anything a failed call can throw. */

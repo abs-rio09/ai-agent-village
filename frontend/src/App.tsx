@@ -9,6 +9,7 @@ import Agents from "./pages/Agents";
 import AgentWizard from "./pages/AgentWizard";
 import Approvals from "./pages/Approvals";
 import AuditLog from "./pages/AuditLog";
+import ChatPage from "./pages/Chat";
 import ComingSoon from "./pages/ComingSoon";
 import DocumentsPage from "./pages/Documents";
 import Login from "./pages/Login";
@@ -30,7 +31,7 @@ function NotFound() {
       <p className="eyebrow">404</p>
       <h1 className="mt-2 text-2xl font-semibold text-mist-50">This path leads nowhere</h1>
       <Link to="/" className="mt-6 inline-block text-sm font-medium text-lantern-300 underline-offset-4 hover:underline">
-        Back to Village Overview
+        Back to Chat
       </Link>
     </section>
   );
@@ -70,7 +71,10 @@ export default function App() {
         element={needsSetup ? <Navigate to="/setup" replace /> : authed ? <Navigate to="/" replace /> : <Login onLoggedIn={refresh} />}
       />
       <Route element={authed ? <AppShell user={authed.user} village={authed.village} /> : <Navigate to={gate} replace />}>
-        <Route index element={authed ? <Overview village={authed.village} /> : null} />
+        <Route index element={<ChatPage />} />
+        <Route path="/overview" element={authed ? <Overview village={authed.village} /> : null} />
+        {/* the old "Agent Chat" placeholder: the Chat home replaces it */}
+        <Route path="/chat" element={<Navigate to="/" replace />} />
         <Route path="/map" element={<VillageMap />} />
         <Route path="/upazilas" element={<Upazilas />} />
         <Route path="/unions" element={<Unions />} />

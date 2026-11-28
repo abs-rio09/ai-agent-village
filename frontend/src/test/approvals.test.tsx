@@ -188,7 +188,7 @@ describe("pending-approvals badge", () => {
     [ACTIVITY_ROUTE]: { body: [] },
   };
 
-  function renderApp(path = "/") {
+  function renderApp(path = "/overview") {
     render(
       <MemoryRouter initialEntries={[path]}>
         <SessionProvider>
@@ -205,7 +205,7 @@ describe("pending-approvals badge", () => {
     const badge = await within(nav).findByTestId("pending-approvals");
     expect(badge).toHaveTextContent("2");
     expect(badge).toHaveAccessibleName("2 waiting for your decision");
-    expect(within(nav).getByRole("link", { name: /^Approval Center/ })).toContainElement(badge);
+    expect(within(nav).getByRole("link", { name: /^Approvals/ })).toContainElement(badge);
   });
 
   it("shows no badge when nothing is waiting, and no fake number when the count cannot be loaded", async () => {

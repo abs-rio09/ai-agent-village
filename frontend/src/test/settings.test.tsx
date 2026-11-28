@@ -61,10 +61,10 @@ describe("Devices & sessions", () => {
     expect(within(section).getByRole("button", { name: "Log out all other devices" })).toBeEnabled();
 
     // the page is honest about what is not built
-    expect(screen.getByRole("main")).toHaveTextContent("not built yet (coming in M8)");
+    expect(screen.getByRole("main")).toHaveTextContent("not built yet (coming in M12)");
     const settings = ALL_PAGES.find((page) => page.id === "settings")!;
     expect(isBuilt(settings)).toBe(true);
-    expect(settings.milestone).toBe(8);
+    expect(settings.milestone).toBe(12); // v2 order (D-V2-01): Operations
   });
 
   it("revokes one device", async () => {
@@ -121,9 +121,9 @@ describe("Devices & sessions", () => {
 
   it("is reachable from the sidebar without a 'coming later' badge", async () => {
     mockFetch(routes([THIS]));
-    const user = renderApp("/");
+    const user = renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
-    await user.click(within(nav).getByRole("link", { name: "Application Settings" })); // exact name: no "M8" badge
+    await user.click(within(nav).getByRole("link", { name: "Settings" })); // exact name: no "M12" badge
     expect(await screen.findByRole("region", { name: "Devices & sessions" })).toBeInTheDocument();
   });
 });

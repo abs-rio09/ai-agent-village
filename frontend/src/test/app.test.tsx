@@ -20,7 +20,7 @@ function renderApp(path: string) {
   return userEvent.setup();
 }
 
-const PAGE_COUNT = 24; // the SPEC's 22 + Audit Log + Schedules
+const PAGE_COUNT = 24; // Chat + the SPEC's 22 without Agent Chat + Audit Log + Schedules
 
 const AUTHED = {
   "GET /api/approvals/pending-count": { body: { pending: 0 } },
@@ -30,6 +30,7 @@ const AUTHED = {
   "GET /api/health": { body: HEALTH },
   "GET /api/stats/overview": { body: STATS },
   [ACTIVITY_ROUTE]: { body: [] },
+  "GET /api/chat/conversations": { body: [] },
 };
 
 const UNAUTHORIZED = { status: 401, body: { detail: "Not authenticated" } };
@@ -61,7 +62,7 @@ describe("routing", () => {
   it("keeps a finished village away from /setup", async () => {
     mockFetch(AUTHED);
     renderApp("/setup");
-    expect(await screen.findByRole("heading", { level: 1, name: "Shantipur" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument(); // the Chat home
   });
 
   it("shows an error screen with retry when the server is unreachable", async () => {
@@ -75,7 +76,7 @@ describe("routing", () => {
 describe("app shell", () => {
   it("shows the village name, AI badge and only backend data on the overview", async () => {
     mockFetch(AUTHED);
-    renderApp("/");
+    renderApp("/overview");
 
     expect(await screen.findByTestId("village-name")).toHaveTextContent("Shantipur");
     expect(screen.getByTestId("ai-mode-badge")).toHaveTextContent("Demo");
@@ -91,7 +92,7 @@ describe("app shell", () => {
 
   it("shows a dash, not a number, when the counts cannot be loaded", async () => {
     mockFetch({ ...AUTHED, "GET /api/stats/overview": { status: 500, body: { detail: "stats exploded" } } });
-    renderApp("/");
+    renderApp("/overview");
     const main = await screen.findByRole("main");
     expect(await within(main).findByText("stats exploded")).toBeInTheDocument();
     expect(within(main).getByTestId("stat-upazilas")).toHaveTextContent("—");
@@ -102,51 +103,55 @@ describe("app shell", () => {
     ["anthropic", "Anthropic: not tested"],
   ] as const)("labels %s mode as not tested", async (mode, label) => {
     mockFetch({ ...AUTHED, "GET /api/village": { body: { ...VILLAGE, ai_mode: mode } } });
-    renderApp("/");
+    renderApp("/overview");
     expect(await screen.findByTestId("ai-mode-badge")).toHaveTextContent(label);
   });
 
   it("no longer marks the pages built in M2, M3 and M4 as coming later", async () => {
     mockFetch(AUTHED);
-    renderApp("/");
+    renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
     const built = [
-      "Upazila Management", "Union Management", "Ward & Office Management", "Agent Management", "Agent Profile", "Task Center",
-      "Approval Center", "Audit Log", "Schedules", "Memory & Knowledge Center", "Interactive Village Map",
+      "Chat", "Overview", "Map", "Organization", "Agents", "Tasks", "Approvals", "Memory", "Schedules", "Settings",
+      "Union Management", "Ward & Office Management", "Agent Profile", "Audit Log", "Documents",
     ];
     for (const label of built) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument(); // no "M<n>" badge in the name
     }
-    expect(BUILT_MILESTONE).toBe(5);
-    // not part of M3 or M4: still honest placeholders
-    expect(within(nav).getByRole("link", { name: /^Agent Chat\s*M9$/ })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /^AI Model Settings\s*M9$/ })).toBeInTheDocument();
+    expect(BUILT_MILESTONE).toBe(6);
+    // still honest placeholders, numbered in the v2 order (D-V2-01)
+    expect(within(nav).queryByRole("link", { name: /^Agent Chat/ })).not.toBeInTheDocument(); // the Chat home replaced it
+    expect(within(nav).getByRole("link", { name: /^AI Model Settings\s*M7$/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /^Communication History\s*M9$/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Commerce Dashboard\s*M11$/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Integration Settings\s*M13$/ })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^Backup & Restore\s*M12$/ })).toBeInTheDocument();
   });
 
-  it("lists the 22 pages from the spec plus Audit Log and Schedules in the sidebar", async () => {
+  it("lists every page in the sidebar: Chat, Control Room and More", async () => {
     mockFetch(AUTHED);
-    renderApp("/");
+    renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
     expect(ALL_PAGES).toHaveLength(PAGE_COUNT);
     expect(new Set(ALL_PAGES.map((page) => page.path)).size).toBe(PAGE_COUNT);
     expect(within(nav).getAllByRole("link")).toHaveLength(PAGE_COUNT);
     for (const page of ALL_PAGES) {
-      expect(within(nav).getByRole("link", { name: new RegExp(`^${page.label}`) })).toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name: new RegExp(`^${page.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s*M\\d+)?$`) })).toBeInTheDocument();
     }
+    expect(within(nav).getAllByText(/^(Assistant|Control Room|More)$/).map((label) => label.textContent)).toEqual(["Assistant", "Control Room", "More"]);
   });
 
   it("shows 'Coming in M<n>' with no data for pages that are not built", async () => {
     const { callsTo, fetchMock } = mockFetch(AUTHED);
-    const user = renderApp("/");
+    const user = renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
 
     await waitFor(() => expect(callsTo("GET /api/health")).toHaveLength(2)); // the overview and the header's connection check
     const before = fetchMock.mock.calls.length;
-    await user.click(within(nav).getByRole("link", { name: /^Agent Chat/ }));
+    await user.click(within(nav).getByRole("link", { name: /^AI Model Settings/ }));
     const main = screen.getByRole("main");
-    expect(within(main).getByRole("heading", { level: 1, name: "Agent Chat" })).toBeInTheDocument();
-    expect(within(main).getByText("Coming in M9")).toBeInTheDocument();
+    expect(within(main).getByRole("heading", { level: 1, name: "AI Model Settings" })).toBeInTheDocument();
+    expect(within(main).getByText("Coming in M7")).toBeInTheDocument();
     expect(within(main).queryByRole("table")).not.toBeInTheDocument();
     expect(fetchMock.mock.calls).toHaveLength(before); // the placeholder asked the server for nothing
 
@@ -158,7 +163,7 @@ describe("app shell", () => {
 
   it("logs out and returns to the login page", async () => {
     const { callsTo } = mockFetch({ ...AUTHED, "POST /api/auth/logout": { body: { ok: true } } });
-    const user = renderApp("/");
+    const user = renderApp("/overview");
     await user.click(await screen.findByRole("button", { name: "Log out" }));
 
     expect(await screen.findByRole("heading", { name: "Welcome back, Chairman" })).toBeInTheDocument();
@@ -171,7 +176,7 @@ describe("app shell", () => {
       ...AUTHED,
       "GET /api/health": () => (healthy ? { body: HEALTH } : UNAUTHORIZED),
     });
-    const user = renderApp("/");
+    const user = renderApp("/overview");
     expect(await screen.findByTestId("health-status")).toHaveTextContent("ok");
 
     healthy = false;
