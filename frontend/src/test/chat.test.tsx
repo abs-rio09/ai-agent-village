@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import type { ChatMessage, Conversation } from "../api";
+import type { ChatMessage, Conversation, TaskDetail } from "../api";
 import App from "../App";
 import { SessionProvider } from "../session";
-import { HEALTH, MockEventSource, STATS, USER, VILLAGE, mockFetch, sseResponse } from "./helpers";
+import { HEALTH, MockEventSource, STATS, USER, VILLAGE, makeApproval, makeTask, mockFetch, sseResponse } from "./helpers";
 
 function Where() {
   const location = useLocation();
@@ -59,7 +59,7 @@ describe("chat home", () => {
     renderApp("/");
 
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
-    expect(await screen.findByTestId("strip-running")).toHaveTextContent("2");
+    await waitFor(() => expect(screen.getByTestId("strip-running")).toHaveTextContent("2")); // "—" until loaded
     expect(screen.getByTestId("strip-approvals")).toHaveTextContent("1");
     const nav = screen.getByRole("navigation", { name: "Village pages" });
     expect(within(nav).getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
@@ -258,5 +258,124 @@ describe("chat home", () => {
     await user.click(within(await screen.findByRole("list", { name: "Chats" })).getByRole("button", { name: "Exam plan" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/?c=1");
     expect(screen.queryByRole("list", { name: "Chats" })).not.toBeInTheDocument(); // closed after choosing
+  });
+});
+
+// ---------------------------------------------------------------- M6 Chat C: task cards and approvals
+
+const SUMI_REF = { id: 3, display_name: "Sumi", role: "Customer Support Agent", avatar_key: "support", template_key: "customer_support", is_central_manager: false };
+
+function detail(overrides: Partial<TaskDetail> = {}): TaskDetail {
+  return { ...makeTask({ id: 5, title: "send message to customer", kind: "direct", assigned_agent: SUMI_REF, status: "QUEUED" }), children: [], messages: [], ...overrides };
+}
+
+function withCard(task: () => TaskDetail, extra: Record<string, unknown> = {}) {
+  return mockFetch({
+    ...BASE,
+    "GET /api/chat/conversations": { body: [conversation(1, "Shop")] },
+    "GET /api/chat/conversations/1/messages": {
+      body: [message(1, "user", "@Sumi send message to customer"), message(2, "assistant", "Task **#5** was created for **Sumi**.", { task_id: 5, agent_id: 3 })],
+    },
+    "GET /api/tasks/5": () => ({ body: task() }),
+    ...(extra as Record<string, never>),
+  });
+}
+
+describe("task cards in the chat", () => {
+  it("shows the task's title, agent and live status, with a link to the Task Center", async () => {
+    let task = detail();
+    withCard(() => task);
+    renderApp("/?c=1");
+    const card = await screen.findByTestId("chat-task-card");
+    expect(await within(card).findByText("send message to customer")).toBeInTheDocument();
+    expect(within(card).getByTestId("chat-task-agent")).toHaveTextContent("Sumi");
+    expect(within(card).getByTestId("task-status")).toHaveTextContent("QUEUED");
+    expect(within(card).getByRole("link", { name: /Open in Task Center/ })).toHaveAttribute("href", "/tasks?id=5");
+
+    task = detail({ status: "SUCCEEDED", output: "[Demo] done" });
+    act(() => MockEventSource.hint("tasks"));
+    await waitFor(() => expect(within(card).getByTestId("task-status")).toHaveTextContent("SUCCEEDED"));
+  });
+
+  it("names the agent the Central Manager delegated to", async () => {
+    const MANAGER = { ...SUMI_REF, id: 1, display_name: "Central Manager", is_central_manager: true };
+    withCard(() =>
+      detail({
+        kind: "request",
+        assigned_agent: MANAGER,
+        status: "RUNNING",
+        children: [makeTask({ id: 6, parent_task_id: 5, kind: "delegated", assigned_agent: SUMI_REF })],
+      }),
+    );
+    renderApp("/?c=1");
+    const card = await screen.findByTestId("chat-task-card");
+    await waitFor(() => expect(within(card).getByTestId("chat-task-agent")).toHaveTextContent(/^Sumi$/));
+  });
+
+  it("approves through the approvals API, then shows the new status", async () => {
+    let task = detail({ status: "WAITING_APPROVAL", pending_approval_id: 7 });
+    const { callsTo } = withCard(() => task, {
+      "GET /api/approvals/7": { body: makeApproval() },
+      "POST /api/approvals/7/approve": () => {
+        task = detail({ status: "RUNNING", pending_approval_id: null });
+        return { body: makeApproval({ status: "APPROVED" }) };
+      },
+    });
+    const user = renderApp("/?c=1");
+    const box = await screen.findByTestId("chat-approval");
+    expect(box).toHaveTextContent("Sumi asks: Send a message to customer");
+    expect(box).toHaveTextContent("Risk: External message.");
+    await user.click(within(box).getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(callsTo("POST /api/approvals/7/approve")).toHaveLength(1));
+    expect(callsTo("POST /api/approvals/7/approve")[0]!.json).toEqual({ note: "" });
+    await waitFor(() => expect(screen.queryByTestId("chat-approval")).not.toBeInTheDocument());
+    expect(within(screen.getByTestId("chat-task-card")).getByTestId("task-status")).toHaveTextContent("RUNNING");
+  });
+
+  it("rejects through the approvals API, and shows the server's refusal", async () => {
+    let task = detail({ status: "WAITING_APPROVAL", pending_approval_id: 7 });
+    let refuse = true;
+    const { callsTo } = withCard(() => task, {
+      "GET /api/approvals/7": { body: makeApproval() },
+      "POST /api/approvals/7/reject": () => {
+        if (refuse) return { status: 409, body: { detail: "This request was already decided." } };
+        task = detail({ status: "FAILED", error: "'Send external message' was rejected by Chairman.", pending_approval_id: null });
+        return { body: makeApproval({ status: "REJECTED" }) };
+      },
+    });
+    const user = renderApp("/?c=1");
+    const box = await screen.findByTestId("chat-approval");
+    await user.click(within(box).getByRole("button", { name: "Reject" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This request was already decided.");
+
+    refuse = false;
+    await user.click(within(screen.getByTestId("chat-approval")).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(callsTo("POST /api/approvals/7/reject")).toHaveLength(2));
+    const card = screen.getByTestId("chat-task-card");
+    await waitFor(() => expect(within(card).getByTestId("task-status")).toHaveTextContent("FAILED"));
+    expect(card).toHaveTextContent("rejected by Chairman");
+  });
+
+  it("says so when the task no longer exists", async () => {
+    mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": { body: [conversation(1, "Shop")] },
+      "GET /api/chat/conversations/1/messages": { body: [message(2, "assistant", "Task #5 …", { task_id: 5 })] },
+      "GET /api/tasks/5": { status: 404, body: { detail: "Task not found" } },
+    });
+    renderApp("/?c=1");
+    expect(await screen.findByText("Task #5 is no longer in the village.")).toBeInTheDocument();
+  });
+
+  it("shows no card for an answer that created no task", async () => {
+    mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": { body: [conversation(1, "x")] },
+      "GET /api/chat/conversations/1/messages": { body: [message(2, "assistant", "**NOT DONE** — no task was created.")] },
+    });
+    renderApp("/?c=1");
+    expect(await screen.findByTestId("assistant-message")).toHaveTextContent("NOT DONE");
+    expect(screen.queryByTestId("chat-task-card")).not.toBeInTheDocument();
   });
 });

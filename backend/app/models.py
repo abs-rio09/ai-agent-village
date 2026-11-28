@@ -297,6 +297,7 @@ class Task(Timestamps, Base):
     assigned_agent_id: Mapped[int | None] = mapped_column(ForeignKey("agent.id"), nullable=True)
     parent_task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), nullable=True)
     depth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # 0 = sent by the Chairman
+    # 'direct' (the Chairman's "@Agent …" in the chat → that agent, not routed; M6 Chat),
     # 'request' (the Chairman → Central Manager), 'delegated' (child task), 'scheduled' (a schedule →
     # one agent, not routed), 'daily_report', 'health_check' (system tasks). See app/task_runner.py.
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="request", server_default="request")

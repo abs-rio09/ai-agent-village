@@ -202,3 +202,16 @@ Choices made while building (owner asleep; nothing here changes a fixed decision
   itself an AI model. The status counts are SQL counts taken at that moment.
 - **Search is plain `LIKE`** with `%`/`_` escaped; case-insensitive only for ASCII (SQLite
   `LIKE`). Full-text search (FTS5) is not used here.
+- **D-M6C-05 — Work from chat (M6 Chat C).** A message is work when it STARTS with
+  remind me / make / create / ask / do (after an optional "please" / "can you" / "could you"),
+  or when it @mentions an agent anywhere. Questions ("how can I make…?") are not work.
+  - No mention → a `request` task for the Central Manager, but only after the same routing rules
+    the worker uses found an agent; otherwise **NOT DONE** with the reason and nothing is created.
+  - "@Name …" → a new task kind **`direct`** (assigned to that agent, status ASSIGNED, not
+    routed). The worker treats it like `scheduled`: the agent's tools, permissions and approvals
+    apply unchanged. Names match case-insensitively, whole name, longest first; two agents with
+    the same name → NOT DONE. "@<Central Manager>" is routed like any request. Unknown name →
+    NOT DONE with up to three close names (difflib). Paused/disabled agent, or a mention without
+    a job → NOT DONE. No schema change: `task.kind` has no CHECK constraint.
+  - The task card approves/rejects through the existing `/api/approvals/{id}/approve|reject`
+    endpoints — no new decision path.

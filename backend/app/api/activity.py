@@ -134,6 +134,8 @@ def recent_activity(limit: int = Query(default=20, ge=1, le=100), db: Session = 
         agent = names.get(task.assigned_agent_id or 0)
         if task.kind == "delegated":
             text = f"Task #{task.id} “{_title(task)}” was delegated to {agent or 'an agent'}."
+        elif task.kind == "direct":
+            text = f"Task #{task.id} “{_title(task)}” was sent from the chat straight to {agent or 'an agent'}."
         elif task.kind == "scheduled":
             text = f"A schedule created task #{task.id} “{_title(task)}” for {agent or 'an agent'}."
         elif task.kind == "daily_report":

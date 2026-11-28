@@ -10,6 +10,7 @@ The answer is streamed to the browser in small chunks over the per-message SSE r
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Approval, Task
+from app.models import Agent, Approval, Task
 
 DEMO_PROVIDER = "demo"
 DEFAULT_TITLE = "New chat"
@@ -108,3 +109,192 @@ def like_pattern(query: str) -> str:
     """A LIKE pattern that finds `query` literally (% and _ are escaped with \\)."""
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+# ---------------------------------------------------------------- giving work (M6 Chat C)
+#
+# A message gives work when it starts with one of the work verbs below (after an optional
+# "please" / "can you" / "could you"), or when it @mentions an agent anywhere. Work becomes a
+# Task — never a promise in text:
+#   - "@Name …"   → a 'direct' task for that agent (case-insensitive name). The task runner works it
+#                   like a scheduled task: the agent's tools, permissions and approvals all apply.
+#                   "@<Central Manager's name> …" is routed like any request.
+#   - otherwise  → a 'request' task for the Central Manager. Its routing is checked FIRST with
+#                   the same rules the worker uses; if no agent can take it, nothing is created
+#                   and the answer is NOT DONE with the reason.
+# An unknown @name gets the closest names and no task.
+
+
+_WORK = re.compile(
+    r"^\s*(?:please\s+|pls\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(remind\s+me|make|create|ask|do)\b",
+    re.I,
+)
+_MENTION = re.compile(r"(?<![\w@])@(\S+)")
+_NAME_END = re.compile(r"^(?:$|[\s,.:;!?)\]'\"-])")
+
+
+def is_work(text: str) -> bool:
+    return bool(_WORK.search(text)) or bool(_MENTION.search(text))
+
+
+@dataclass(frozen=True)
+class Mention:
+    agent: Agent | None  # None: not found (see `close`) or ambiguous (see `same_name`)
+    written: str  # the name as the Chairman wrote it
+    rest: str  # the message without the @mention
+    close: tuple[str, ...] = ()
+    same_name: tuple[Agent, ...] = ()
+
+
+def find_mention(db: Session, text: str) -> Mention | None:
+    """The first @mention of the message, matched against every agent's display name
+    (longest name first, case-insensitive, whole name only). None when there is no "@"."""
+    first = _MENTION.search(text)
+    if first is None:
+        return None
+    agents = list(db.execute(select(Agent).order_by(Agent.id)).scalars())
+    for match in _MENTION.finditer(text):
+        after = text[match.start() + 1 :]
+        candidates = sorted(agents, key=lambda agent: -len(agent.display_name))
+        for agent in candidates:
+            name = agent.display_name
+            if after[: len(name)].casefold() == name.casefold() and _NAME_END.match(after[len(name) :]):
+                same = tuple(a for a in agents if a.display_name.casefold() == name.casefold())
+                joined = text[: match.start()] + after[len(name) :]
+                joined = re.sub(r"[ \t]+([,.:;!?])", r"\1", re.sub(r"[ \t]{2,}", " ", joined))
+                rest = joined.strip(" \t\n,:;-")
+                if len(same) > 1:
+                    return Mention(agent=None, written=name, rest=rest, same_name=same)
+                return Mention(agent=agent, written=name, rest=rest)
+    written = first.group(1).rstrip(",.:;!?")
+    names = [agent.display_name for agent in agents]
+    lowered = {name.casefold(): name for name in names}
+    close = difflib.get_close_matches(written.casefold(), list(lowered), n=3, cutoff=0.5)
+    # also compare with the first word of each name ("@mina" ~ "Mina Rahman")
+    firsts = {name.split()[0].casefold(): name for name in names if name.split()}
+    close += [firsts[key] for key in difflib.get_close_matches(written.casefold(), list(firsts), n=3, cutoff=0.6)]
+    ordered = tuple(dict.fromkeys(lowered.get(name, name) for name in close))
+    return Mention(agent=None, written=written, rest=text, close=ordered)
+
+
+def _task_title(text: str) -> tuple[str, str]:
+    """(title ≤ 200, description ≤ 4000) from a chat message: first line, then the rest."""
+    first, _, rest = text.strip().partition("\n")
+    title = " ".join(first.split())
+    if len(title) > 200:
+        title = title[:199].rsplit(" ", 1)[0] + "…"
+    return title, rest.strip()[:4000]
+
+
+def _not_done(reason: str, what_to_give: str) -> Answer:
+    return Answer(f"**NOT DONE** — no task was created.\n\n- Reason: {reason}\n- What I need from you: {what_to_give}")
+
+
+def _agent_path(db: Session, agent_id: int) -> str:
+    from app.api.agents import agent_rows_query, location_of  # here: app.api imports this module
+
+    row = db.execute(agent_rows_query().where(Agent.id == agent_id)).first()
+    if row is None:
+        return ""
+    _agent, _template, office, ward, union, upazila = row
+    return location_of(office, ward, union, upazila).path if office is not None else ""
+
+
+def _request_task(db: Session, text: str, username: str, conversation_id: int) -> Answer:
+    """Send a request to the Central Manager — only if its routing finds an agent now."""
+    from app import central_manager as manager_rules  # here: it imports app.api, which imports this module
+
+    manager = manager_rules.central_manager(db)
+    if manager is None:
+        return _not_done("The village has no Central Manager.", "Restart the village so it is restored.")
+    title, description = _task_title(text)
+    probe = Task(title=title, description=description)  # never added to the session
+    routing = manager_rules.route(db, probe)
+    if routing.row is None:
+        return _not_done(
+            routing.reason or "The request could not be routed.",
+            "an active agent for this kind of work (Control Room → Agents), or name one with @Name.",
+        )
+    agent = routing.row[0]
+    task = Task(
+        title=title,
+        description=description,
+        created_by=username,
+        kind="request",
+        input={"request": text.strip(), "source": "chat", "conversation_id": conversation_id},
+        status="QUEUED",
+    )
+    db.add(task)
+    db.commit()
+    where = (routing.details or {}).get("agent_path") or ""
+    return Answer(
+        f"Task **#{task.id}** was created and sent to the Central Manager. By its routing rules it "
+        f"should go to **{agent.display_name}**" + (f" ({where})" if where else "") + ".\n\n"
+        "The card below shows its real status. I will not call it done before the task says so.",
+        agent_id=agent.id,
+        task_id=task.id,
+    )
+
+
+def _direct_task(db: Session, mention: Mention, text: str, username: str, conversation_id: int) -> Answer:
+    agent = mention.agent
+    assert agent is not None
+    if agent.is_central_manager:
+        return _request_task(db, mention.rest or text, username, conversation_id)
+    if agent.lifecycle != "active":
+        return _not_done(
+            f"'{agent.display_name}' is {agent.lifecycle}, so it cannot receive tasks.",
+            f"activate '{agent.display_name}' in Control Room → Agents, or name another agent.",
+        )
+    if not mention.rest:
+        return _not_done(
+            f"the message names '{agent.display_name}' but does not say what to do.",
+            f"the job itself, for example “@{agent.display_name} make a study plan for Friday”.",
+        )
+    title, description = _task_title(mention.rest)
+    task = Task(
+        title=title,
+        description=description,
+        created_by=username,
+        kind="direct",
+        assigned_agent_id=agent.id,
+        input={"request": mention.rest, "source": "chat", "conversation_id": conversation_id, "mention": agent.display_name},
+        status="ASSIGNED",
+    )
+    db.add(task)
+    db.commit()
+    where = _agent_path(db, agent.id)
+    return Answer(
+        f"Task **#{task.id}** was created for **{agent.display_name}**" + (f" ({where})" if where else "") + ", "
+        "straight from this chat (not routed).\n\n"
+        "The card below shows its real status. If the agent asks for a sensitive action, "
+        "you can approve or reject it on the card.",
+        agent_id=agent.id,
+        task_id=task.id,
+    )
+
+
+def give_work(db: Session, text: str, username: str, conversation_id: int) -> Answer | None:
+    """A task for a work message, or the NOT DONE answer. None: the message is not work."""
+    mention = find_mention(db, text)
+    if mention is not None:
+        if mention.agent is not None:
+            return _direct_task(db, mention, text, username, conversation_id)
+        if mention.same_name:
+            ids = ", ".join(f"#{agent.id}" for agent in mention.same_name)
+            return _not_done(
+                f"{len(mention.same_name)} agents are called '{mention.written}' ({ids}).",
+                "rename one of them in Control Room → Agents so the name is unique.",
+            )
+        suggestion = (
+            "Did you mean " + ", ".join(f"@{name}" for name in mention.close) + "?"
+            if mention.close
+            else "No agent has a similar name."
+        )
+        return _not_done(
+            f"there is no agent called '{mention.written}'. {suggestion}",
+            "the exact agent name after @ (Control Room → Agents lists them).",
+        )
+    if _WORK.search(text):
+        return _request_task(db, text, username, conversation_id)
+    return None

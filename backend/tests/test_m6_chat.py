@@ -312,3 +312,163 @@ def test_chat_commit_publishes_a_chat_topic(api: TestClient) -> None:  # noqa: F
 
 def test_base_url_is_loopback() -> None:
     assert BASE_URL.startswith("http://127.0.0.1")
+
+
+# ---------------------------------------------------------------- M6 Chat C: work, @mentions, approvals
+
+
+def _tasks() -> list[tuple[Any, ...]]:
+    return rows("SELECT id, kind, assigned_agent_id, status, title FROM task WHERE kind != 'health_check' ORDER BY id")
+
+
+def _done(found: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    assert found[-1][0] == "done", found
+    return found[-1][1]
+
+
+def test_a_work_message_becomes_a_routed_task_with_the_right_agent(api: TestClient) -> None:  # noqa: F811
+    from app.task_runner import drain
+    from tests.test_m3_agents import make_agent
+
+    mina = make_agent(api, name="Mina")
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "Please make a revision plan for my exam on Friday")
+    done = _done(found)
+    text = answer_text(found)
+    assert done["task_id"] is not None and done["provider"] == "demo"
+    assert f"Task **#{done['task_id']}** was created" in text and "**Mina**" in text
+    assert "done" not in text.lower().replace("will not call it done", "")  # never claims the work is done
+
+    task = ok(api.get(f"/api/tasks/{done['task_id']}"))
+    assert task["kind"] == "request" and task["status"] == "QUEUED"
+    assert task["input"]["source"] == "chat" and task["input"]["conversation_id"] == conversation["id"]
+    assert task["title"] == "Please make a revision plan for my exam on Friday"
+    saved = ok(api.get(f"/api/chat/conversations/{conversation['id']}/messages"))[-1]
+    assert saved["task_id"] == done["task_id"] and saved["agent_id"] == mina["id"]
+
+    drain()
+    task = ok(api.get(f"/api/tasks/{done['task_id']}"))
+    assert task["status"] == "SUCCEEDED"
+    assert [child["assigned_agent"]["id"] for child in task["children"]] == [mina["id"]]
+
+
+def test_work_nobody_can_take_is_not_done_and_creates_no_task(api: TestClient) -> None:  # noqa: F811
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "make a revision plan for my exam")
+    text = answer_text(found)
+    assert text.startswith("**NOT DONE** — no task was created.") and "Reason:" in text
+    assert _done(found)["task_id"] is None
+    assert _tasks() == []
+
+    from tests.test_m3_agents import make_agent
+
+    make_agent(api, name="Mina")  # a study agent exists, but nothing matches "coffee"
+    found, _ = say(api, conversation["id"], "make me a coffee")
+    assert answer_text(found).startswith("**NOT DONE**") and _tasks() == []
+
+
+def test_an_at_mention_goes_straight_to_that_agent_case_insensitive(api: TestClient) -> None:  # noqa: F811
+    from app.task_runner import drain
+    from tests.test_m3_agents import make_agent
+
+    mina = make_agent(api, name="Mina Rahman")
+    make_agent(api, name="Mina")  # a shorter name must not win over the longer one
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "@mina rahman, make flashcards for chapter 3")
+    done = _done(found)
+    assert "**Mina Rahman**" in answer_text(found) and "not routed" in answer_text(found)
+    assert _tasks() == [(done["task_id"], "direct", mina["id"], "ASSIGNED", "make flashcards for chapter 3")]
+    task = ok(api.get(f"/api/tasks/{done['task_id']}"))
+    assert task["input"]["mention"] == "Mina Rahman"
+
+    drain()
+    task = ok(api.get(f"/api/tasks/{done['task_id']}"))
+    assert task["status"] == "SUCCEEDED" and task["output"].startswith("[Demo]")
+    assert task["child_count"] == 0  # not routed by the Central Manager
+
+    found, _ = say(api, conversation["id"], "do this for @Mina: list my exam topics")
+    assert _tasks()[-1][1:] == ("direct", ok(api.get("/api/agents"))[-1]["id"], "ASSIGNED", "do this for: list my exam topics")
+
+
+def test_unknown_paused_and_empty_mentions_are_not_done(api: TestClient) -> None:  # noqa: F811
+    from tests.test_m3_agents import make_agent
+
+    mina = make_agent(api, name="Mina")
+    conversation = new_chat(api)
+
+    found, _ = say(api, conversation["id"], "@Minna make a study plan")
+    text = answer_text(found)
+    assert text.startswith("**NOT DONE**") and "no agent called 'Minna'" in text and "Did you mean @Mina?" in text
+    found, _ = say(api, conversation["id"], "@Zzzz make a plan")
+    assert "No agent has a similar name." in answer_text(found)
+
+    found, _ = say(api, conversation["id"], "@Mina")
+    assert "does not say what to do" in answer_text(found)
+
+    ok(api.post(f"/api/agents/{mina['id']}/pause"))
+    found, _ = say(api, conversation["id"], "@Mina make a study plan")
+    assert "'Mina' is paused" in answer_text(found)
+    assert _tasks() == []
+    assert all(m["task_id"] is None for m in ok(api.get(f"/api/chat/conversations/{conversation['id']}/messages")))
+
+
+def test_mentioning_the_central_manager_routes_the_request(api: TestClient) -> None:  # noqa: F811
+    from tests.test_m3_agents import central_manager, make_agent
+
+    make_agent(api, name="Mina")
+    manager = central_manager(api)
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], f"@{manager['display_name']} prepare my exam timetable")
+    assert _tasks()[-1][1] == "request" and _done(found)["task_id"] == _tasks()[-1][0]
+
+
+def test_a_sensitive_action_from_chat_waits_for_approval_and_no_bypass(api: TestClient) -> None:  # noqa: F811
+    from app.task_runner import drain
+    from tests.test_m4_approvals import support_agent
+
+    sumi = support_agent(api)
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "@Sumi send message to customer about the late parcel")
+    task_id = _done(found)["task_id"]
+    drain()
+    task = ok(api.get(f"/api/tasks/{task_id}"))
+    assert task["status"] == "WAITING_APPROVAL" and task["pending_approval_id"] is not None
+    approval = ok(api.get(f"/api/approvals/{task['pending_approval_id']}"))
+    assert approval["status"] == "PENDING" and approval["agent"]["id"] == sumi["id"]
+    assert rows(f"SELECT COUNT(*) FROM audit_log WHERE task_id = {task_id} AND action = 'tool.executed'") == [(0,)]
+
+    ok(api.post(f"/api/approvals/{approval['id']}/approve", json={"note": ""}))
+    drain()
+    assert ok(api.get(f"/api/tasks/{task_id}"))["status"] == "SUCCEEDED"
+
+    # and a rejection fails the task
+    found, _ = say(api, conversation["id"], "@Sumi send message to customer about the refund")
+    second = _done(found)["task_id"]
+    drain()
+    pending_id = ok(api.get(f"/api/tasks/{second}"))["pending_approval_id"]
+    ok(api.post(f"/api/approvals/{pending_id}/reject", json={"note": ""}))
+    assert ok(api.get(f"/api/tasks/{second}"))["status"] == "FAILED"
+
+
+def test_an_agent_without_the_permission_gets_no_approval_from_chat(api: TestClient) -> None:  # noqa: F811
+    from app.task_runner import drain
+    from tests.test_m3_agents import make_agent
+
+    make_agent(api, name="Mina")  # a study agent: no external-message tool
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "@Mina send message to customer now")
+    task_id = _done(found)["task_id"]
+    drain()
+    task = ok(api.get(f"/api/tasks/{task_id}"))
+    assert task["status"] == "FAILED" and "refused" in (task["error"] or "").lower()
+    assert ok(api.get("/api/approvals?status=PENDING")) == []
+
+
+def test_questions_are_not_work(api: TestClient) -> None:  # noqa: F811
+    from tests.test_m3_agents import make_agent
+
+    make_agent(api, name="Mina")
+    conversation = new_chat(api)
+    for text in ("what do you do?", "status", "help", "how can I make a plan?", "email me@example.org"):
+        say(api, conversation["id"], text)
+    assert _tasks() == []

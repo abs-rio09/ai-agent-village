@@ -9,6 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { api, errorMessage, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
 import { Dialog } from "../components/Dialog";
 import Markdown from "../components/Markdown";
+import { ChatTaskCard } from "../components/ChatTaskCard";
 import { Button, ErrorBanner, cx } from "../components/ui";
 import { useIsMobile } from "../hooks";
 import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
@@ -233,6 +234,7 @@ function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content
         {message.streaming && <span className="text-[11px] text-mist-500">writing…</span>}
       </div>
       <Markdown text={message.content} />
+      {message.task_id !== null && <ChatTaskCard taskId={message.task_id} />}
     </div>
   );
 }

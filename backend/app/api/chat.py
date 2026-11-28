@@ -291,8 +291,10 @@ async def _stream(conversation_id: int, user_message_id: int, answer: chat.Answe
 
 
 def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthContext) -> chat.Answer:
-    """What the assistant says to `text`. Demo only (D-AI-01 is pending)."""
-    return chat.demo_answer(db, text)
+    """What the assistant says to `text`. Work messages and @mentions become tasks (M6 Chat C);
+    everything else gets the Demo answer (D-AI-01 is pending)."""
+    work = chat.give_work(db, text, auth.user.username, conversation.id)
+    return work if work is not None else chat.demo_answer(db, text)
 
 
 @router.post("/conversations/{conversation_id}/messages", response_model=None)

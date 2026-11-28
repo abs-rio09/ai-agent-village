@@ -14,7 +14,8 @@ carries out the approved call:
   0. resume a RUNNING task that has an approved, not yet executed approval.
 
 Tasks have a kind (models.Task.kind): a 'request' of the Chairman is routed by the Central
-Manager; a 'delegated' or 'scheduled' task is worked by its agent; 'health_check' and
+Manager; a 'delegated', 'scheduled' or 'direct' (an @mention in the chat, M6 Chat) task is worked
+by its agent; 'health_check' and
 'daily_report' are the two system tasks the scheduler creates — the runner itself does them.
 
 Every status change goes through `move_task`, which checks app.task_status and only changes a
@@ -58,6 +59,7 @@ from app.tools import call_tool
 log = logging.getLogger("village.tasks")
 
 SCHEDULED = "scheduled"
+DIRECT = "direct"  # the Chairman wrote "@Agent …" in the chat: straight to that agent, not routed
 HEALTH_CHECK = "health_check"
 DAILY_REPORT = "daily_report"
 POLL_SECONDS = 0.5
@@ -463,7 +465,7 @@ def _daily_report(db: Session, task: Task) -> None:
     def count(*conditions: Any) -> int:
         return db.execute(select(func.count()).select_from(Task).where(*conditions)).scalar_one()
 
-    requests = (Task.parent_task_id.is_(None), Task.kind.in_(("request", SCHEDULED)), *today)
+    requests = (Task.parent_task_id.is_(None), Task.kind.in_(("request", SCHEDULED, DIRECT)), *today)
     by_status = dict(db.execute(select(Task.status, func.count()).where(*requests).group_by(Task.status)).all())
     total = sum(by_status.values())
     failed_titles = db.execute(select(Task.id, Task.title).where(*requests, Task.status == FAILED).order_by(Task.id).limit(5)).all()
@@ -537,9 +539,9 @@ def _next_step(db: Session) -> tuple[str, Task | int] | None:
         return "health", waiting
     if waiting.kind == DAILY_REPORT:
         return "report", waiting
-    if waiting.parent_task_id is None and waiting.kind != SCHEDULED:
+    if waiting.parent_task_id is None and waiting.kind not in (SCHEDULED, DIRECT):
         return "route", waiting
-    return "work", waiting  # delegated by an agent, or created by a schedule for one agent
+    return "work", waiting  # delegated by an agent, created by a schedule, or an @mention in the chat
 
 
 def run_once(session_factory: sessionmaker[Session] | None = None) -> bool:

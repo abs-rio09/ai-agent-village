@@ -17,6 +17,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
 | **M6 Chat A** — conversations + Demo streaming API | Built and committed (DEV-NIGHT-01). Migration **0011**. **NOT owner-tested.** |
 | **M6 Chat B** — chat home page + Control Room nav | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
+| **M6 Chat C** — tasks, approvals and @mentions from chat | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
 
 `origin/main` = `ec23c1e` (checked 2026-11-29 from the local remote-tracking branch, no fetch):
 everything up to the v2 docs is pushed. New chat work is committed as **"M6 Chat …"** so it is not
@@ -32,7 +33,7 @@ replaced by this order. Nothing below is built unless it says so.
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
-| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A (backend) and B (page + nav) built; see "M6 Chat A/B" |
+| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C built, **NOT owner-tested**; see "M6 Chat A/B/C" |
 | **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
@@ -1204,6 +1205,72 @@ and a scratch `vite build` + `build-sw` pass (JS 486 kB, 142 kB gzip: 3 kB more)
   "chunk larger than 500 kB" warning. Harmless; code-splitting would remove it (not done).
 - **NOT owner-tested.**
 
+### M6 Chat C — tasks, approvals and @mentions from chat (DEV-NIGHT-01 Part 5)
+- `app/chat.py` `give_work` (rules in **D-M6C-05**): a work message ("remind me / make / create
+  / ask / do …" at the start) becomes a `request` task for the Central Manager **only if** its
+  routing finds an active agent right now; otherwise the answer is **NOT DONE** + reason + what
+  is needed, and no task exists. "@Name …" (case-insensitive, anywhere) creates a **`direct`**
+  task for that agent (new kind; the worker runs it like `scheduled`, through the agent's own
+  tools, permissions and approvals). Unknown name → NOT DONE with "Did you mean @…?"; paused or
+  disabled agent, a mention without a job, or two agents with one name → NOT DONE.
+  "@Central Manager …" is routed. The assistant message stores `task_id` and `agent_id`.
+- `task_runner`: `direct` is worked, not routed; the daily report counts it as a request.
+  Activity feed: "sent from the chat straight to <agent>". No migration (no CHECK on `kind`).
+- Frontend `components/ChatTaskCard.tsx` under every answer with a task: title, agent (the
+  delegated agent for a routed request), live status (`useLive(["tasks","approvals"])`),
+  the error of a failed task, "Open in Task Center" (`/tasks?id=N`), and — while an approval is
+  PENDING — the requested action, its risk and **Approve / Reject** buttons that call the
+  existing approvals API. A server refusal (e.g. 409 already decided) is shown. A deleted task
+  says "no longer in the village".
+- Tests: pytest +8 in `tests/test_m6_chat.py` (routed task with the right agent and saved links;
+  NOT DONE with no task when nobody fits; @mention direct, case-insensitive, longest name wins,
+  mention mid-sentence; unknown / paused / empty mention; @Central Manager routes; approval from
+  chat → approve → SUCCEEDED and reject → FAILED, nothing executed before the approval; an agent
+  without the permission is refused with no approval; questions are not work). Vitest +6 in
+  `test/chat.test.tsx` (card status follows a hint, delegated agent shown, Approve and Reject
+  call the API with the refusal shown, deleted task, no card without a task).
+- Checked end to end in a headless browser on the scratch server (port 8019, real task worker,
+  scratch DB): "@sumi send message to customer …" → card "WAITING APPROVAL" with the action and
+  risk, strip "Pending approvals 1" → Approve → card SUCCEEDED live; "@Sumy …" → NOT DONE "Did
+  you mean @Sumi?"; "please make a sales report for the customer orders" → task #2 routed to
+  Sumi → SUCCEEDED. (Sumi was given the send tool + permission on the scratch DB only.)
+- **NOT owner-tested.**
+
+## How to verify M6 Chat on the live village
+**Before:** the live database is at 0010; these parts need **0011**. With the village stopped,
+keep a copy, then set up (migrates and rebuilds the frontend) and start:
+```bash
+./village stop
+cp -p data/village.db data/village.db.before-0011   # also data/village.db-wal if it exists
+./village setup        # alembic upgrade head → 0011, npm ci + npm run build
+./village start
+```
+Part A (API):
+1. `./village doctor` passes; `./village status` says running.
+2. Open http://127.0.0.1:8000 — you land on the Chat (not the Overview).
+Part B (page):
+3. Type `help` → the answer streams in, has a **DEMO** badge, and the chat gets a title.
+4. Type `status` → the counts match the Overview (Control Room → Overview, now `/overview`).
+5. Ask "What is the capital of France?" → it says Demo mode and does not answer.
+6. Send a long message, press **Stop** while it streams (may be too fast in Demo) — if caught,
+   the chat shows "Stopped…" and keeps the part shown.
+7. Type `help` and check the inline code. Then send a fenced code block (a line with three
+   backticks, some code, three backticks again) plus the text <b>hi</b>: the block gets a
+   **Copy** button that copies it, and <b>hi</b> stays as plain text. Write some Bangla: it shows
+   correctly.
+8. Rename, search and delete a chat from the list; the sidebar shows Assistant / Control Room /
+   More; old bookmarks (`/tasks`, `/audit`, `/documents`, …) still open; `/chat` → Chat.
+9. On the phone (or a 390 px window): the chat list opens with the left-panel button; bottom
+   bar is Chat / Overview / Tasks / More.
+Part C (work):
+10. "@<an agent's name> make a short plan for tomorrow" → task card appears, status changes by
+    itself to SUCCEEDED; "Open in Task Center" opens that task.
+11. "@Nobody do something" → NOT DONE with close names; no new task in the Task Center.
+12. "make a revision plan for my exam" → routed to a Study agent if you have one, otherwise NOT
+    DONE with the reason.
+13. With an agent that may send external messages: "@<it> send message to customer …" → card
+    shows **Approve / Reject**; Approve → SUCCEEDED; the Approval Center shows the same decision.
+
 ## How to verify DEV-M6-A on the live village
 1. `./village setup` (installs the three new packages, migrates `data/village.db` to 0010,
    rebuilds the frontend), then `./village start` and `./village doctor`.
@@ -1377,8 +1444,25 @@ frontend), log in, then:
   listed under "Broken & known issues"). Nothing else.
 
 ## In progress
-- Nothing. DEV-DOCS-02 is committed. The old "M6 Parts B and C" (document search, notes,
-  summaries, Document Manager, PDF reports) are now part of M10 and have not been started.
+- Nothing. M6 Chat A, B and C are committed (DEV-NIGHT-01), not pushed, NOT owner-tested.
+  The old "M6 Parts B and C" (document search, notes, summaries, Document Manager, PDF reports)
+  are part of M10 and have not been started.
+
+## Needs owner decision
+1. **D-AI-01** (main AI brain) is still PENDING — the chat only has the Demo responder.
+2. **Communication History** has no milestone in the v2 order; the sidebar keeps it at "M9"
+   (an assumption). Which milestone should it be?
+3. **Documents page text** (`pages/Documents.tsx`) still says search/notes/summaries "come in the
+   next parts of M6"; under v2 that is **M10**. Not changed because the brief said not to touch
+   the documents code. May it be changed (one line of text)?
+4. **Work detection** (D-M6C-05) only knows English verbs at the start of a message plus
+   @mentions. Bangla work verbs? More verbs ("send", "write", "plan")?
+5. **Agent modes** (ASSISTANT.md §5: Strict / Discuss, mode badges) are not built; the chat
+   answers use "NOT DONE" for refused work only. Which milestone builds the modes?
+6. **Bundle size:** the JS bundle is 519 kB (150 kB gzip) and Vite warns above 500 kB.
+   Code-splitting the routes (no new dependency) would remove it. Do it now or later?
+7. Data seen in an earlier session (2026-11-22, not re-checked): live agent 2 was named
+   "Study AssistantMina". If it still is, an @mention must use that exact name.
 
 ## Broken & known issues
 - **`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
@@ -1461,6 +1545,31 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
+DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
+
+| Part | Commit | Result |
+| --- | --- | --- |
+| 1 Health check + PROGRESS.md corrected | `54dbed9` | done |
+| 2 DEV-DOCS-02 | — | skipped as asked (already `ec23c1e`; `docs/ASSISTANT.md` and `docs/DECISIONS.md` exist) |
+| 3 M6 Chat A: conversations + demo streaming API | `d114918` | done |
+| 4 M6 Chat B: chat home page + Control Room nav | `1ecd4de` | done |
+| 5 M6 Chat C: tasks, approvals and @mentions from chat | (this commit) | done |
+
+- Nothing was reverted or skipped beyond Part 2.
+- Final run: pytest **503 passed, 1 skipped**; Vitest **240 passed** (18 files);
+  `npm run build` OK (Vite's > 500 kB chunk warning); `bash -n village` OK; one Alembic head
+  **0011**.
+- New migration: **0011** (`conversation`, `chat_message`). The live database is at 0010; see
+  "How to verify M6 Chat on the live village" for the exact commands.
+- The live village was **not** started, stopped, migrated or touched (it was not running). All
+  manual checks used a scratch DB/.env under the session scratchpad and port 8019, started
+  with `python -m app.main` (not `./village`, whose PID file is shared). `npm run build`
+  rewrote `frontend/dist`: the live village serves the new frontend only after
+  `./village setup` (which also migrates) — do not `./village start` without setup.
+- Older tests changed only where the new head / routes / home page required it (listed in the
+  Part A and B sections).
+
+## Previous session
 - DEV-DOCS-02 (2026-11-27), docs only: `docs/ASSISTANT.md` (the owner's Spec v2 text, verbatim);
   D-V2-01..04 and D-AI-01 (PENDING) in `docs/DECISIONS.md`; a "Read order" note in `CLAUDE.md`;
   the v2 roadmap in this file and in `README.md`. No application code, migration or test was
