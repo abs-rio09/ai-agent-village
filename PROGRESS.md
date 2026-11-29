@@ -15,9 +15,9 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-DOCS-01** — README, screenshots, license, CI | Done. |
 | **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
 | **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
-| **M6 Chat A** — conversations + Demo streaming API | Built and committed (DEV-NIGHT-01). Migration **0011**. **NOT owner-tested.** |
-| **M6 Chat B** — chat home page + Control Room nav | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
-| **M6 Chat C** — tasks, approvals and @mentions from chat | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
+| **M6 Chat A** — conversations + Demo streaming API | Committed and pushed. Migration **0011**. Owner tested chat in Demo mode (2026-11-29). |
+| **M6 Chat B** — chat home page + Control Room nav | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
+| **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 
 `origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
 DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
@@ -34,7 +34,7 @@ replaced by this order. Nothing below is built unless it says so.
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
-| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C built, **NOT owner-tested**; see "M6 Chat A/B/C" |
+| **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C pushed; owner tested chat in Demo mode (open questions need M7) |
 | **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
@@ -1469,9 +1469,7 @@ frontend), log in, then:
   the amber ring.
 
 ## In progress
-- Nothing. M6 Chat A, B and C are committed and pushed, NOT owner-tested.
-  The old "M6 Parts B and C" (document search, notes, summaries, Document Manager, PDF reports)
-  are part of M10 and have not been started.
+- M6 Chat A, B, C committed and pushed. Owner tested chat: works in Demo mode; open questions get no real answer (expected, needs M7 AI brain).
 
 ## Needs owner decision
 1. **D-AI-01** (main AI brain) is still PENDING — the chat only has the Demo responder.
