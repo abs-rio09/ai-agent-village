@@ -18,6 +18,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M6 Chat A** — conversations + Demo streaming API | Committed and pushed. Migration **0011**. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat B** — chat home page + Control Room nav | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
+| **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built and committed. **Gemini NOT owner-tested with a real key** (mocked HTTP + one fake-key call only). |
 
 `origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
 DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
@@ -35,7 +36,7 @@ replaced by this order. Nothing below is built unless it says so.
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
 | **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C pushed; owner tested chat in Demo mode (open questions need M7) |
-| **M7** | AI Brain: provider interface (Demo / Gemini; Claude API and Ollama later) — D-AI-01 | Not started |
+| **M7** | AI Brain: provider interface (Demo / Gemini; Claude API and Ollama later) — D-AI-01 | **Part A built** (Gemini NOT owner-tested with a real key); Part B (memory/tasks context) not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
 | **M10** | Documents (**moved from the old M6**) | Part A (upload, storage, text extraction) built as DEV-M6-A; search, notes, summaries, Document Manager, PDF reports not started |
@@ -1468,8 +1469,76 @@ frontend), log in, then:
 - Not checked by the assistant (by eye, in a browser): the "Pending +1 in < 2 s" live update and
   the amber ring.
 
+## DEV-M7-A — CI fix, D-AI-01, Gemini brain for chat (2026-11-29)
+Part 1 (`ci:` commit): the CI backend job makes the repo `.venv` like `./village setup` and runs
+`../.venv/bin/pytest`. Run **46268839582**: Backend · pytest (Python 3.12) ✓ (504 passed),
+Frontend · Vitest + build (Node 22) ✓, Frontend · build only (Node 20) ✓.
+Part 2 (`docs:` commit): D-AI-01 recorded in `docs/DECISIONS.md` (replaces the PENDING line).
+Part 3 — M7-A:
+- `backend/app/ai/`: `providers.py` (the chat interface: async `stream(system, history)`;
+  `DemoProvider`; `ClaudeProvider` / `OllamaProvider` stubs — not enabled, not tested),
+  `gemini.py` (REST over httpx, `streamGenerateContent?alt=sse`, key in the `x-goog-api-key`
+  header; `test_connection()` = one `generateContent` with `maxOutputTokens: 16`), `persona.py`
+  (the Village Assistant system prompt), `brain.py` (the owner's choice; key in `data/.env`).
+- `backend/app/api/ai.py`: `GET /api/ai/settings`, `PUT /api/ai/brain`, `PUT|DELETE
+  /api/ai/gemini-key`, `POST /api/ai/test`. All need a session. The key is write-only: responses
+  give `key_set` and `key_last4` only. Audit: `ai.key_saved`, `ai.key_removed`,
+  `ai.brain_changed` (never the key).
+- Chat (`app/api/chat.py`): open questions go to Gemini when it is on, with the last 10 messages;
+  work / @mentions / `status` / `help` keep their rules. Any Gemini failure (429, bad key, no
+  internet, timeout, 5xx, blocked, empty, an unexpected bug) → plain words + the Demo answer for
+  that reply; `done` carries `notice`. `/api/health` `demo_mode` is false while Gemini is on.
+- Frontend: Control Room → Settings → **AI brain** (`components/AiBrain.tsx`): Demo / Gemini
+  radio (Gemini disabled without a key), key field (password type, emptied after saving),
+  "Key set ✓ ····last4", Test connection (OK / the error), Remove key, the free-tier privacy note.
+  Chat: badge `Gemini (free tier — Google may use this data)` / `Demo` on every assistant
+  message; the reason is shown under the chat when Demo had to answer; the empty chat says which
+  brain answers.
+- No migration (head stays **0011**). No new dependency: httpx was already in
+  `requirements.txt` (moved from the "tests" group to the runtime group).
+- Tests: pytest **537 passed, 1 skipped** (shellcheck not installed) — 34 new in
+  `tests/test_m7_ai.py` (interface, stubs, request shape, thoughts/blocked/empty, 429 / 401 /
+  403 / 400 API_KEY_INVALID / 404 / 503 / timeout / offline, Demo fallback in chat, half-way stop,
+  rules skip Gemini, last-10 context, settings API, key never in responses / DB / audit / logs,
+  every `/api/ai` route needs a session). Vitest **248 passed** (19 files; 8 new in
+  `src/test/ai.test.tsx`). `npm run build` OK. `bash -n village` OK.
+- Older tests changed only where new routes required it: `test_m2_org.py` lists `/api/ai` among
+  the later route groups (its auth check is in `test_m7_ai.py`); `chat.test.tsx` and
+  `settings.test.tsx` mock `GET /api/ai/settings`.
+- Live village: `./village restart` (no setup needed: no migration, same requirements),
+  `./village doctor` **no failures**, `/api/health` 200 `demo_mode: true`. The live `data/.env` has
+  no Gemini key; the live chat was not used.
+- Checked on a scratch server (own DB/.env, port 8031, `python -m app.main`): with no key an open
+  question, `help` and `status` answer exactly as before (provider `demo`, no notice); Test
+  connection → "No Gemini API key is set."; switching to Gemini → 409. With a **fake** key the
+  real Google API answered HTTP 400 INVALID_ARGUMENT → "Google did not accept the Gemini API
+  key…" in Test connection and in chat (Demo fallback); the fake key was found only in the
+  scratch `.env`, not in its DB or log.
+- **NOT done / NOT tested:** Gemini with a real key (no answer from Gemini was ever seen); real
+  429 / timeout behaviour (mocked only); Bangla answers; how the persona behaves in practice.
+
+## How to test Gemini (owner, with a real key)
+1. Get a key: open https://aistudio.google.com → sign in → **Get API key** → **Create API key**.
+   Copy it. Free tier: Google may use what you send to improve its products — do not send
+   private or customer data.
+2. Open the village → **Control Room → Settings → AI brain**. Paste the key in "Paste the key" →
+   **Save key**. It should show "Key set ✓ ····" and the last 4 characters of your key.
+3. Click **Test connection**. Expected: "OK — Connected: Google answered with model
+   gemini-3.8-flash." If it says Failed, the reason is shown (bad key, limit, no internet,
+   unknown model).
+4. Choose **Gemini (free tier — Google may use this data)** under "Chat brain".
+5. Go to **Chat**, start a new chat and ask an open question, e.g. "Explain photosynthesis in
+   three short lines". Expected: the answer streams in and has the Gemini badge.
+6. Also check: ask "উত্তর বাংলায় দাও: আকাশ নীল কেন?" (Bangla answer), "What are my tasks?"
+   (it should say it cannot see village data), `status` (still the Demo badge, real numbers),
+   "remind me to water the plants" (still a Task card).
+7. To go back: choose **Demo**, or **Remove key** (that also switches to Demo).
+8. If Google retires the model: set `VILLAGE_GEMINI_MODEL=<new id>` in `data/.env` and
+   `./village restart`.
+
 ## In progress
 - M6 Chat A, B, C committed and pushed. Owner tested chat: works in Demo mode; open questions get no real answer (expected, needs M7 AI brain).
+- M7-A built and committed; **Gemini NOT owner-tested with a real key** (see "How to test Gemini"). M7-B (memory/tasks context for the brain) not started.
 
 ## Needs owner decision
 1. ~~**D-AI-01** (main AI brain)~~ — decided 2026-11-29: Gemini free tier, opt-in.
@@ -1498,8 +1567,19 @@ frontend), log in, then:
   database to **0011** and `./village start` left it running on 127.0.0.1:8000.
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
   random and stored hashed). It is reserved for future signing needs.
-- AI: only the Demo provider exists (since M3). `ai_mode`, the Ollama URL and the Anthropic key
-  are only stored; **neither Ollama nor Anthropic has been contacted or tested**.
+- AI: agents' TASKS still use only the Demo provider (since M3). The chat can use Gemini
+  (M7-A) — **NOT owner-tested with a real key**. `ai_mode`, the Ollama URL and the Anthropic key
+  are only stored; **neither Ollama nor Anthropic has been contacted or tested**; their chat
+  providers are stubs.
+- Gemini (M7-A) limits: the Settings page reads the AI settings once when it opens (not live; it
+  is the only place they change). Gemini sees no village data, memory or tasks (M7-B). Google's
+  free-tier rate limits are not shown anywhere in the app (they are per Google project; see
+  aistudio.google.com/rate-limit). `maxOutputTokens` is 2048 per answer; for models that "think",
+  thinking tokens may use part of it (not checked with a real key). The Stop button during a
+  Gemini answer keeps the shown part, but the open HTTP request to Google is closed only when
+  Python cleans up the generator.
+- `docs/SPEC.md` / the setup wizard still offer "Claude API" and "Ollama" as `ai_mode`; under
+  D-AI-01 the chat brain is chosen in Settings → AI brain instead. The wizard was not changed.
 - `GET /api/health` `demo_mode` follows the brief literally ("no Anthropic key set"), so a village
   in Ollama mode without a key still reports `demo_mode: true`.
 - Login lockout is stored in SQLite since APP-01 (it survives a restart). Sessions are not
@@ -1570,6 +1650,10 @@ frontend), log in, then:
   harmless today.
 
 ## Last session
+DEV-M7-A (2026-11-29): three commits on `main` — `ci:` (pushed, CI green 46268839582), `docs:`
+D-AI-01, and "M7-A: chat provider interface + Gemini brain". See "DEV-M7-A" above for counts.
+
+## Session before last
 DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
 
 | Part | Commit | Result |

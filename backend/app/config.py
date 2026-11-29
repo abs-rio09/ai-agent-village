@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     frontend_dist: Path = Path("frontend/dist")
     secret_key: SecretStr
     anthropic_api_key: SecretStr | None = None
+    # Chat brain (M7-A, D-AI-01): the Gemini API key (data/.env only, saved from Settings → AI
+    # brain) and the model ID. The default is the newest stable Flash model with a free tier on
+    # Google's model and pricing pages (checked 2026-11-29); change it here when Google retires it.
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.8-flash"
     # Extra host names the Village may be opened under, comma-separated — for example the
     # Tailscale name of this PC ("my-pc.tail1234.ts.net"). This does not change where the server
     # listens (always loopback); it only says which Host headers are answered.
@@ -124,7 +129,15 @@ class Settings(BaseSettings):
             raise ValueError("secret_key must be at least 16 characters")
         return value
 
-    @field_validator("anthropic_api_key", mode="before")
+    @field_validator("gemini_model")
+    @classmethod
+    def _valid_model_id(cls, value: str) -> str:
+        # The ID goes into the request URL, so only plain model names are accepted.
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,63}", value):
+            raise ValueError("gemini_model must be a model ID such as gemini-3.8-flash")
+        return value
+
+    @field_validator("anthropic_api_key", "gemini_api_key", mode="before")
     @classmethod
     def _blank_key_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

@@ -1,11 +1,12 @@
 """Chat with the Village Assistant (M6 Chat, docs/ASSISTANT.md §4).
 
-Only the Demo responder exists: rule-based, no AI model, no network. It answers "help" and
-"status" from the database and says plainly that it is in Demo mode for everything else. It
-never claims to be an AI model. Which AI brain comes later is decision D-AI-01 (PENDING).
+The rules here work in every mode: "help" and "status" are answered from the database, and
+work messages / @mentions become Tasks. Everything else is an open question: the Demo responder
+says plainly that it has no AI model, or — when the owner switched the chat brain to Gemini
+(M7-A, D-AI-01, app.ai) — the AI provider answers it.
 
 The answer is streamed to the browser in small chunks over the per-message SSE response
-(D-V2-02). The chunks are only a way of showing the text; the full answer is computed first.
+(D-V2-02).
 """
 
 from __future__ import annotations
@@ -41,7 +42,17 @@ class Answer:
     task_id: int | None = None
 
 
-def help_text() -> str:
+def help_text(brain: str = DEMO_PROVIDER) -> str:
+    if brain == "gemini":
+        return (
+            "**Village Assistant — Gemini (free tier).** Open questions are answered by Google's Gemini "
+            "API. Google may use free-tier conversations to improve its products.\n\n"
+            "- `status` — open tasks and pending approvals, counted from the village database.\n"
+            "- `help` — this list.\n"
+            "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
+            "work: it becomes a real Task.\n\n"
+            "Gemini cannot see the village's agents, tasks or memories yet (that comes in M7-B)."
+        )
     return (
         "**Village Assistant — Demo mode.** I am a set of fixed rules, not an AI model: I can only "
         "do what is listed here.\n\n"
@@ -72,12 +83,20 @@ def status_text(db: Session) -> str:
     return "\n".join(lines)
 
 
-def demo_answer(db: Session, text: str) -> Answer:
-    """The Demo responder. Honest: it only knows help and status."""
+def rule_answer(db: Session, text: str, brain: str = DEMO_PROVIDER) -> Answer | None:
+    """help and status: answered from rules and the database in every mode (provider "demo")."""
     if _HELP.search(text):
-        return Answer(help_text())
+        return Answer(help_text(brain))
     if _STATUS.search(text):
         return Answer(status_text(db))
+    return None
+
+
+def demo_answer(db: Session, text: str) -> Answer:
+    """The Demo responder. Honest: it only knows help and status."""
+    rule = rule_answer(db, text)
+    if rule is not None:
+        return rule
     if _GREETING.search(text):
         return Answer(
             "Hello! I am the Village Assistant in **Demo mode** — fixed rules, not an AI model. "

@@ -16,7 +16,13 @@ import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
 
 // ---------------------------------------------------------------- small pieces
 
-const PROVIDER_LABEL: Record<string, string> = { demo: "Demo", ollama: "Local model", anthropic: "Claude API" };
+// D-AI-01: the Gemini badge says that Google may use free-tier conversations.
+export const PROVIDER_LABEL: Record<string, string> = {
+  demo: "Demo",
+  gemini: "Gemini (free tier — Google may use this data)",
+  ollama: "Local model",
+  anthropic: "Claude API",
+};
 
 export function ProviderBadge({ provider }: { provider: string | null }) {
   if (!provider) return null;
@@ -264,6 +270,19 @@ export default function ChatPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const streaming = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  // Which brain answers open questions (M7-A). Demo until the server says otherwise.
+  const [brain, setBrain] = useState<"demo" | "gemini">("demo");
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .aiSettings()
+      .then((settings) => !cancelled && setBrain(settings.brain))
+      .catch(() => undefined); // the hint below just stays at Demo
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const open = useCallback(
     (id: number | null) => {
@@ -331,7 +350,10 @@ export default function ChatPage() {
         content,
         {
           onToken: (piece) => setPending((now) => (now ? { ...now, answer: now.answer + piece } : now)),
-          onDone: (done) => setPending((now) => (now ? { ...now, provider: done.provider } : now)),
+          onDone: (done) => {
+            setPending((now) => (now ? { ...now, provider: done.provider } : now));
+            if (done.notice) failure = `Gemini could not answer, so Demo replied: ${done.notice}`;
+          },
           onError: (detail) => {
             failure = detail;
           },
@@ -436,7 +458,10 @@ export default function ChatPage() {
             <div className="mx-auto mt-10 max-w-md text-center">
               <p className="text-lg font-semibold text-mist-50">Ask the Village Assistant</p>
               <p className="mt-2 text-sm text-mist-400">
-                Demo mode: fixed rules, not an AI model. Try <code className="font-mono text-lantern-200">help</code> or{" "}
+                {brain === "gemini"
+                  ? "Open questions are answered by Gemini (free tier — Google may use this data). "
+                  : "Demo mode: fixed rules, not an AI model. "}
+                Try <code className="font-mono text-lantern-200">help</code> or{" "}
                 <code className="font-mono text-lantern-200">status</code>.
               </p>
             </div>

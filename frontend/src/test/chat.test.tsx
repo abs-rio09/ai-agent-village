@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage, Conversation, TaskDetail } from "../api";
 import App from "../App";
 import { SessionProvider } from "../session";
-import { HEALTH, MockEventSource, STATS, USER, VILLAGE, makeApproval, makeTask, mockFetch, sseResponse } from "./helpers";
+import { AI_DEMO, HEALTH, MockEventSource, STATS, USER, VILLAGE, makeApproval, makeTask, mockFetch, sseResponse } from "./helpers";
 
 function Where() {
   const location = useLocation();
@@ -32,6 +32,7 @@ const BASE = {
   "GET /api/health": { body: HEALTH },
   "GET /api/approvals/pending-count": { body: { pending: 0 } },
   "GET /api/stats/overview": { body: STATS },
+  "GET /api/ai/settings": { body: AI_DEMO },
 };
 
 function conversation(id: number, title: string): Conversation {

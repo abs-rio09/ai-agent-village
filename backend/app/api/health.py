@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import __version__
+from app.ai import brain
 from app.config import get_settings
 from app.db import get_session
 from app.models import get_meta
@@ -34,9 +35,11 @@ class HealthResponse(BaseModel):
 def health(response: Response, session: Session = Depends(get_session)) -> HealthResponse:
     journal_mode: str | None = None
     setup_completed = False
+    gemini_on = False
     try:
         journal_mode = str(session.execute(text("PRAGMA journal_mode")).scalar_one())
         setup_completed = get_meta(session, "setup_completed") == "true"
+        gemini_on = brain.active(session) is not None  # the owner turned the Gemini brain on (M7-A)
         db_ok = True
     except SQLAlchemyError:
         db_ok = False
@@ -47,7 +50,7 @@ def health(response: Response, session: Session = Depends(get_session)) -> Healt
         version=__version__,
         db_ok=db_ok,
         journal_mode=journal_mode,
-        demo_mode=get_settings().demo_mode,
+        demo_mode=get_settings().demo_mode and not gemini_on,
         setup_completed=setup_completed,
         scheduler="running" if get_scheduler().running else "stopped",
         scheduler_jobs=len(get_scheduler().job_ids()),

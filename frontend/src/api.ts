@@ -616,7 +616,7 @@ export interface ChatMessage {
   conversation_id: number;
   role: ChatRole;
   content: string;
-  /** Who answered: "demo" today (D-AI-01 is pending). null for the user's own messages. */
+  /** Who answered: "demo" or "gemini" (D-AI-01). null for the user's own messages. */
   provider: string | null;
   agent_id: number | null;
   task_id: number | null;
@@ -637,12 +637,41 @@ export interface ChatDone {
   user_message_id: number;
   provider: string;
   task_id: number | null;
+  /** Why the AI brain could not answer (the reply then came from Demo), if so. */
+  notice?: string | null;
 }
 
 export interface ChatStreamHandlers {
   onToken: (text: string) => void;
   onDone: (done: ChatDone) => void;
   onError: (detail: string) => void;
+}
+
+// ---- AI brain (M7-A, D-AI-01) ----
+
+export type BrainChoice = "demo" | "gemini";
+
+export interface AiProviderInfo {
+  id: string;
+  label: string;
+  /** false: not built yet (Claude API, Ollama). */
+  enabled: boolean;
+  /** Tested with real credentials. */
+  tested: boolean;
+  configured: boolean;
+}
+
+export interface AiSettings {
+  brain: BrainChoice;
+  providers: AiProviderInfo[];
+  /** The key itself is never sent to the browser: only whether it is set and its last 4 characters. */
+  gemini: { key_set: boolean; key_last4: string | null; model: string; badge: string };
+}
+
+export interface AiTestResult {
+  ok: boolean;
+  message: string;
+  kind: string;
 }
 
 export class ApiError extends Error {
@@ -949,6 +978,13 @@ export const api = {
   chatMessages: (id: number) => request<ChatMessage[]>("GET", `/api/chat/conversations/${id}/messages`),
   searchChats: (q: string) => request<ChatSearchHit[]>("GET", `/api/chat/search${query({ q })}`),
   streamChat,
+
+  // AI brain (M7-A)
+  aiSettings: () => request<AiSettings>("GET", "/api/ai/settings"),
+  setBrain: (brain: BrainChoice) => request<AiSettings>("PUT", "/api/ai/brain", { brain }),
+  saveGeminiKey: (apiKey: string) => request<AiSettings>("PUT", "/api/ai/gemini-key", { api_key: apiKey }),
+  removeGeminiKey: () => request<AiSettings>("DELETE", "/api/ai/gemini-key"),
+  testAi: () => request<AiTestResult>("POST", "/api/ai/test"),
 };
 
 /** A message fit for the user from anything a failed call can throw. */

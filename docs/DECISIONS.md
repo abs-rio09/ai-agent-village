@@ -216,3 +216,31 @@ Choices made while building (owner asleep; nothing here changes a fixed decision
     a job → NOT DONE. No schema change: `task.kind` has no CHECK constraint.
   - The task card approves/rejects through the existing `/api/approvals/{id}/approve|reject`
     endpoints — no new decision path.
+
+## AI brain (M7-A, DEV-M7-A)
+
+Choices made while building D-AI-01 (nothing here changes a fixed decision):
+
+- **D-M7A-01 — Where things are stored:** the Gemini key only in `data/.env`
+  (`VILLAGE_GEMINI_API_KEY`, written with `save_env_value`, mode 600); the Demo/Gemini switch in
+  `app_meta` (`chat_provider`, not a secret); the model ID is the setting `VILLAGE_GEMINI_MODEL`
+  (default `gemini-3.8-flash`: the newest stable Flash model with a free tier on Google's model and
+  pricing pages, 2026-11-29). No migration: the old `village.ai_mode` CHECK constraint is not
+  touched (changing it would rebuild the `village` table).
+- **D-M7A-02 — The key goes in the `x-goog-api-key` header,** not in `?key=` as Google's
+  stream example shows, so it can never appear in a logged URL. A real call with a fake key was
+  answered by Google with HTTP 400 INVALID_ARGUMENT (the key was read and refused); a real key was
+  NOT tried.
+- **D-M7A-03 — What still uses rules when Gemini is on:** work messages and @mentions (Tasks),
+  `status` (counted from the database) and `help`. Gemini gets only open questions, with the
+  persona prompt and the last 10 user/assistant messages (leading assistant messages dropped so
+  the list starts with the user). No memory, tasks or village data (M7-B).
+- **D-M7A-04 — Failures:** any Gemini failure before the first piece → the reply says why in plain
+  words and the Demo answer follows (badge "Demo", `done.notice` set). A failure after some text
+  keeps that text and adds "(Gemini stopped before the end: …)". Google's own error text is never
+  shown; the log gets the HTTP status only. One failure does not switch Gemini off.
+- **D-M7A-05 — `GET /api/health` `demo_mode`** is now also false when the Gemini brain is on
+  (chosen and a key set). The old rule (an Anthropic key makes it false) is kept.
+- **D-M7A-06 — The chat provider interface is `app/ai/providers.py`** (async `stream()`), separate
+  from `app/providers/` (the task-agent interface from M3). Claude API and Ollama are stubs there:
+  not enabled, not tested, not selectable.

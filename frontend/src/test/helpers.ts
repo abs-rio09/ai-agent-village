@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import type {
+  AiSettings,
   Agent,
   AgentOptions,
   AgentTemplate,
@@ -525,3 +526,15 @@ export function sseResponse(signal?: AbortSignal | null) {
     },
   };
 }
+
+/** GET /api/ai/settings with the default: Demo, no Gemini key (M7-A). */
+export const AI_DEMO: AiSettings = {
+  brain: "demo",
+  providers: [
+    { id: "demo", label: "Demo", enabled: true, tested: true, configured: true },
+    { id: "gemini", label: "Gemini (free tier — Google may use this data)", enabled: true, tested: false, configured: false },
+    { id: "anthropic", label: "Claude API", enabled: false, tested: false, configured: false },
+    { id: "ollama", label: "Local model (Ollama)", enabled: false, tested: false, configured: false },
+  ],
+  gemini: { key_set: false, key_last4: null, model: "gemini-3.8-flash", badge: "Gemini (free tier — Google may use this data)" },
+};

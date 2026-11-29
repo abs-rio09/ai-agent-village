@@ -3,13 +3,19 @@
 POST /api/chat/conversations/{id}/messages answers with `text/event-stream` (decision D-V2-02):
 
     event: token   data: {"text": "<a piece of the answer>"}       (many)
-    event: done    data: {"message_id": 7, "user_message_id": 6, "provider": "demo", "task_id": null}
+    event: done    data: {"message_id": 7, "user_message_id": 6, "provider": "demo", "task_id": null,
+                          "notice": null}   (notice: why the AI brain could not answer, if so)
     event: error   data: {"detail": "<what went wrong>"}           (instead of done)
 
 The user's message is saved before the stream starts; the assistant's message is saved when the
 last piece has been sent. If the browser stops reading (the Stop button), the part that was
 already sent is saved, marked as stopped. The global /api/events stream stays hints-only
 (D-UI-01): a chat change is the hint {"topic": "chat"}, never chat text.
+
+Open questions go to the chat brain the owner chose (app.ai.brain, M7-A): Demo by default, or
+Gemini with the last HISTORY_MESSAGES messages as context. When Gemini fails (rate limit, no
+internet, bad key, timeout …) the reply says why in plain words and Demo answers instead; the
+chat never shows a stack trace.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -29,8 +36,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import chat
+from app.ai import brain
+from app.ai.persona import system_prompt
+from app.ai.providers import ChatProvider, ChatTurn, ProviderError, text_pieces
 from app.db import as_utc, get_session, get_session_factory, utcnow
-from app.models import ChatMessage, Conversation
+from app.models import ChatMessage, Conversation, Village
 from app.security import AuthContext, current_auth
 
 log = logging.getLogger("village.chat")
@@ -41,6 +51,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 # streams in well under a second; tests set it to 0.
 CHUNK_DELAY = 0.015
 STOPPED_NOTE = "\n\n*(Stopped before the end.)*"
+HISTORY_MESSAGES = 10  # sent to the AI brain as context (M7-A; no memory or tasks yet: M7-B)
 _HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.TITLE_MAX)]
@@ -253,18 +264,59 @@ def _save_answer(conversation_id: int, answer: chat.Answer, content: str) -> int
         return row.id
 
 
-async def _stream(conversation_id: int, user_message_id: int, answer: chat.Answer | None) -> AsyncIterator[bytes]:
-    if answer is None:
+@dataclass(frozen=True)
+class Reply:
+    """What to stream: a fixed answer, or an AI provider with the Demo answer as its fallback."""
+
+    answer: chat.Answer
+    live: ChatProvider | None = None
+    system: str = ""
+    history: tuple[ChatTurn, ...] = ()
+
+
+def fallback_text(reason: str, demo: str) -> str:
+    return f"**Gemini could not answer:** {reason}\n\nThis reply comes from Demo mode instead.\n\n{demo}"
+
+
+async def _stream(conversation_id: int, user_message_id: int, reply: Reply | chat.Answer | None) -> AsyncIterator[bytes]:
+    if isinstance(reply, chat.Answer):
+        reply = Reply(reply)
+    if reply is None:
         yield _event("error", {"detail": "The assistant could not answer. Your message was saved."})
         return
     sent: list[str] = []
     saved = False
+    provider = reply.answer.provider
+    notice: str | None = None
     try:
-        for piece in chat.chunks(answer.text):
-            sent.append(piece)  # before the yield: once yielded, the browser may have it
-            yield _event("token", {"text": piece})
-            await asyncio.sleep(CHUNK_DELAY)
-        message_id = await run_in_threadpool(_save_answer, conversation_id, answer, answer.text)
+        fixed: str | None = reply.answer.text
+        if reply.live is not None:
+            provider = reply.live.name
+            fixed = None
+            try:
+                async for piece in reply.live.stream(reply.system, reply.history):
+                    sent.append(piece)  # before the yield: once yielded, the browser may have it
+                    yield _event("token", {"text": piece})
+            except Exception as exc:  # noqa: BLE001  (any failure of the AI brain → plain words + Demo)
+                if isinstance(exc, ProviderError):
+                    notice = exc.message
+                else:
+                    log.exception("chat: the AI provider failed unexpectedly")
+                    notice = "Gemini failed for an unexpected reason (see the village log)."
+                if sent:  # it stopped half-way: keep what came and say why
+                    tail = f"\n\n*(Gemini stopped before the end: {notice})*"
+                    sent.append(tail)
+                    yield _event("token", {"text": tail})
+                else:
+                    provider = chat.DEMO_PROVIDER
+                    fixed = fallback_text(notice, reply.answer.text)
+        if fixed is not None:
+            for piece in text_pieces(fixed):
+                sent.append(piece)
+                yield _event("token", {"text": piece})
+                await asyncio.sleep(CHUNK_DELAY)
+        answer = replace(reply.answer, provider=provider)
+        message_id = await run_in_threadpool(_save_answer, conversation_id, answer, "".join(sent))
         saved = True
         if message_id is None:
             yield _event("error", {"detail": "The conversation was deleted."})
@@ -274,8 +326,9 @@ async def _stream(conversation_id: int, user_message_id: int, answer: chat.Answe
             {
                 "message_id": message_id,
                 "user_message_id": user_message_id,
-                "provider": answer.provider,
+                "provider": provider,
                 "task_id": answer.task_id,
+                "notice": notice,
             },
         )
     except Exception:  # noqa: BLE001  (tell the browser instead of cutting the stream)
@@ -285,16 +338,41 @@ async def _stream(conversation_id: int, user_message_id: int, answer: chat.Answe
     finally:
         if not saved and sent:  # the browser stopped reading: keep what it was shown
             try:
-                _save_answer(conversation_id, answer, "".join(sent) + STOPPED_NOTE)
+                _save_answer(conversation_id, replace(reply.answer, provider=provider), "".join(sent) + STOPPED_NOTE)
             except Exception:  # noqa: BLE001
                 log.exception("chat: a stopped answer could not be saved")
 
 
-def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthContext) -> chat.Answer:
-    """What the assistant says to `text`. Work messages and @mentions become tasks (M6 Chat C);
-    everything else gets the Demo answer (D-AI-01 is pending)."""
+def history_of(db: Session, conversation_id: int, limit: int = HISTORY_MESSAGES) -> tuple[ChatTurn, ...]:
+    """The last `limit` user/assistant messages of the conversation, oldest first."""
+    rows = db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id, ChatMessage.role.in_(("user", "assistant")))
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(limit)
+    ).scalars()
+    return tuple(ChatTurn(role=row.role, content=row.content) for row in reversed(list(rows)))  # type: ignore[arg-type]
+
+
+def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthContext) -> Reply:
+    """What the assistant says to `text`. Work messages and @mentions become tasks (M6 Chat C) and
+    help/status come from the rules, in every mode; open questions go to the chosen brain."""
     work = chat.give_work(db, text, auth.user.username, conversation.id)
-    return work if work is not None else chat.demo_answer(db, text)
+    if work is not None:
+        return Reply(work)
+    live = brain.active(db)
+    if live is None:
+        return Reply(chat.demo_answer(db, text))
+    rule = chat.rule_answer(db, text, brain=live.name)
+    if rule is not None:
+        return Reply(rule)
+    village = db.execute(select(Village)).scalars().first()
+    return Reply(
+        chat.demo_answer(db, text),  # only shown if Gemini cannot answer
+        live=live,
+        system=system_prompt(village.name if village else None),
+        history=history_of(db, conversation.id),
+    )
 
 
 @router.post("/conversations/{conversation_id}/messages", response_model=None)
@@ -316,7 +394,7 @@ def send_message(
     db.commit()
     user_message_id = user_message.id
 
-    answer: chat.Answer | None
+    answer: Reply | None
     try:
         answer = answer_for(db, conversation, body.content, auth)
     except Exception:  # noqa: BLE001  (the user's message is kept; the stream reports the error)

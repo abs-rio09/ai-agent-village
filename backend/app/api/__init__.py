@@ -6,7 +6,7 @@ here needs a valid session unless its path is on `security.PUBLIC_PATHS`.
 
 from fastapi import APIRouter, Depends
 
-from app.api import activity, agents, approvals, audit, auth, chat, documents, events, health, memory, org, schedules, setup, stats, tasks, templates, tools, village, village_map
+from app.api import activity, agents, ai, approvals, audit, auth, chat, documents, events, health, memory, org, schedules, setup, stats, tasks, templates, tools, village, village_map
 from app.security import enforce_auth
 
 api_router = APIRouter(prefix="/api", dependencies=[Depends(enforce_auth)])
@@ -29,3 +29,4 @@ api_router.include_router(memory.router)
 api_router.include_router(schedules.router)
 api_router.include_router(documents.router)
 api_router.include_router(chat.router)
+api_router.include_router(ai.router)
