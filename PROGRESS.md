@@ -19,9 +19,10 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M6 Chat B** — chat home page + Control Room nav | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Built and committed (DEV-NIGHT-01). **NOT owner-tested.** |
 
-`origin/main` = `ec23c1e` (checked 2026-11-29 from the local remote-tracking branch, no fetch):
-everything up to the v2 docs is pushed. New chat work is committed as **"M6 Chat …"** so it is not
-confused with the old documents commit.
+`origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
+DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
+not confused with the old documents commit. **GitHub CI is red** (backend job, 3 tests; see
+"DEV-PREP-01" and "Broken & known issues").
 
 The details of each milestone are below under "Done". Older lines further down that say "not yet
 accepted" or "not pushed" are history from the session that wrote them.
@@ -1443,8 +1444,32 @@ frontend), log in, then:
 - Odd, not fixed (harmless): Starlette's TestClient deprecation warning about `httpx2` (already
   listed under "Broken & known issues"). Nothing else.
 
+## DEV-PREP-01 — health check, push, v2 docs link (2026-11-29, no app changes)
+- Repo: `main`, clean, 4 commits ahead of `origin/main` before the push (`54dbed9`, `d114918`,
+  `1ecd4de`, `3dcd4a3`). The stale copy `~/ai-agent-village` still exists (last commit `22dc5b7`);
+  not touched.
+- pytest **503 passed, 1 skipped** (shellcheck not installed). Vitest **240 passed** (18 files).
+  `npm run build` OK (Vite's > 500 kB chunk warning). `bash -n village` OK.
+- Live village: `./village start` first refused (database at 0010, code needs 0011) and doctor
+  had 1 FAIL (migration). The live DB was copied with SQLite's backup API to the session
+  scratchpad, then `./village setup` (alembic → 0011, which only adds `conversation` and
+  `chat_message`) and `./village start`. Doctor: **no failures**. Left running.
+- Smoke test on 127.0.0.1:8000 (curl): `GET /api/health` **200** (`status: ok`, `db_ok`, WAL,
+  `demo_mode: true`); `GET /api/activity/recent` **401** without a session and **200** with one
+  (20 items); `GET /api/events` **200** `text/event-stream`, first frame `: connected` at once,
+  stream held open until the 5 s timeout. The session for the test was a temporary row made with
+  `security.create_session` (the owner's password was not used) and deleted afterwards (1 row;
+  the token answers 401 now).
+- Pushed `main` (`ec23c1e..3dcd4a3`). GitHub CI run 46266483823: **failure** — backend job 3
+  failed / 501 passed (the `.venv` problem in "Broken & known issues", same 3 tests as the
+  earlier runs); frontend jobs (Node 22 Vitest + build, Node 20 build) passed.
+- Docs: `docs/SPEC.md` links `docs/ASSISTANT.md` (one line under the title). `docs/DECISIONS.md`
+  already had D-V2-01..04 with the owner's text, so nothing was added there.
+- Not checked by the assistant (by eye, in a browser): the "Pending +1 in < 2 s" live update and
+  the amber ring.
+
 ## In progress
-- Nothing. M6 Chat A, B and C are committed (DEV-NIGHT-01), not pushed, NOT owner-tested.
+- Nothing. M6 Chat A, B and C are committed and pushed, NOT owner-tested.
   The old "M6 Parts B and C" (document search, notes, summaries, Document Manager, PDF reports)
   are part of M10 and have not been started.
 
@@ -1470,8 +1495,9 @@ frontend), log in, then:
   answers "already running" (with the live PID) and `./village stop` stops the LIVE village. This
   happened on 2026-11-26 (see "Last session"). Not fixed (outside DEV-M6-A); until then, start
   scratch servers with `python -m app.main` and their own `VILLAGE_ENV_FILE`, not `./village`.
-- **The live village is stopped** since 2026-11-27 00:01 (see "Last session"). Its database is
-  still at 0009.
+- ~~**The live village is stopped** since 2026-11-27 00:01 (see "Last session"). Its database is
+  still at 0009.~~ — resolved 2026-11-29 (DEV-PREP-01): `./village setup` migrated the live
+  database to **0011** and `./village start` left it running on 127.0.0.1:8000.
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
   random and stored hashed). It is reserved for future signing needs.
 - AI: only the Demo provider exists (since M3). `ai_mode`, the Ollama URL and the Anthropic key
@@ -1488,9 +1514,18 @@ frontend), log in, then:
   still says `engines.node >= 20.19` and CLAUDE.md says "Node >= 20"; neither was changed.
   **Owner decision needed:** raise the minimum to Node 22, or pin Vitest/jsdom to versions that
   support Node 20.
-- The CI workflow has never run on GitHub. Not verified there: the runner's own shellcheck
-  version against `village` (0.11.0 passes locally), and npm 10 with Node 20 (npm 11 was used
-  locally). The README has no CI badge until the first green run.
+- **GitHub CI is red (backend job).** Correction: CI *has* run on GitHub; every recent run
+  (M5 Part C, M6 Part A, v2 docs, and 46266483823 for `3dcd4a3`) failed the same 3 tests:
+  `test_app01_remote.py::test_doctor_reports_bind_address_allowed_hosts_and_tailscale`,
+  `test_app01_remote.py::test_start_refuses_to_run_new_code_on_an_unmigrated_database`,
+  `test_m4_memory_schedules.py::test_doctor_has_a_scheduler_line` (501 passed). Cause: the CI
+  job installs into the runner's Python, but these tests run `./village`, which needs the repo's
+  `.venv` (doctor prints "FAIL venv: .venv missing"; start says "not set up yet"). Locally they
+  pass. Both frontend jobs are green. **Not fixed** (the DEV-PREP-01 brief only allowed listing
+  known issues). Proposed fix, CI config only: create `.venv` in the backend job
+  (`python -m venv .venv && .venv/bin/pip install -r backend/requirements.txt`) and run
+  `../.venv/bin/pytest`. Still not verified there: the runner's shellcheck against `village`.
+  The README has no CI badge until the first green run.
 - Study wards show the same text twice (name and responsibility), because the SPEC gives one
   label per ward and both fields were seeded with it. Edit either in the Templates tab.
 - Templates: default wards can be added/removed (1–9, DEV-M2-FIX-01), but Unions still cannot

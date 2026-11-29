@@ -1,6 +1,8 @@
 # MASTER PROMPT — AI AGENT VILLAGE
 ## Build a Complete, Local-First Personal Multi-Agent Management Platform
 
+> Chat-first v2 spec: see docs/ASSISTANT.md — where they differ, ASSISTANT.md wins.
+
 **Role:** You are a Principal Software Architect, Senior Full-Stack Engineer, AI Agent Systems Engineer, Database Architect, and Product Designer.
 
 **Project Owner:** Abu Bakkar Siddik (Riyan)
