@@ -1508,7 +1508,7 @@ Part 3 — M7-A:
   one old test, `chat.test.tsx` "streams an answer piece by piece" (247/248): its `waitFor`
   matched the "Village Assistant" header that every assistant message has, so on a slow runner
   it checked the bold text before the 2nd token rendered. Fixed by waiting for the `<strong>`
-  itself (no assertion removed); see the follow-up commit's CI run below.
+  itself (no assertion removed). CI run **46271299068** on that fix: all 3 jobs green.
 - Live village: `./village restart` (no setup needed: no migration, same requirements),
   `./village doctor` **no failures**, `/api/health` 200 `demo_mode: true`. The live `data/.env` has
   no Gemini key; the live chat was not used.
@@ -1655,7 +1655,8 @@ Part 3 — M7-A:
 
 ## Last session
 DEV-M7-A (2026-11-29): three commits on `main` — `ci:` (pushed, CI green 46268839582), `docs:`
-D-AI-01, and "M7-A: chat provider interface + Gemini brain". See "DEV-M7-A" above for counts.
+D-AI-01, "M7-A: chat provider interface + Gemini brain", and a `test:` fix for a CI-only race.
+All pushed; latest CI run 46271299068 green on all 3 jobs. See "DEV-M7-A" above for counts.
 
 ## Session before last
 DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
