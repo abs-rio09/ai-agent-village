@@ -177,7 +177,8 @@ Decided by the owner on 2026-11-26 (DEV-M6-A).
 - **D-V2-02 (2026-11-26):** Chat answers stream over a per-message SSE response (POST /api/chat/... returns text/event-stream). The global /api/events stream stays hints-only (D-UI-01 unchanged).
 - **D-V2-03 (2026-11-26):** Voice speech-to-text is local (faster-whisper or whisper.cpp, small model). Browser Web Speech API recognition is not used by default (it sends audio to Google). Text-to-speech starts with browser speechSynthesis.
 - **D-V2-04 (2026-11-26):** Suggestions never change anything by themselves; the owner accepts first. Max 3 proactive suggestions per day. Strict-mode agents never give suggestions.
-- **D-AI-01 (PENDING):** main AI brain for chat (Claude API / Ollama / both with Demo fallback). Not decided — do not build provider code yet.
+- **D-AI-01 (2026-11-29):** Chat brain = Gemini API free tier (Flash model) as main, opt-in. Badge shows "Gemini (free tier — Google may use this data)". Claude API and Ollama come later through the same provider interface. Demo stays default when no key is set.
+  (Replaces the earlier "D-AI-01 (PENDING)" placeholder.)
 
 Note: "M6" in the "Documents (M6)" section above is the old numbering. That work (DEV-M6-A,
 Part A) is built; under D-V2-01 the rest of Documents (search, notes, summaries, Document

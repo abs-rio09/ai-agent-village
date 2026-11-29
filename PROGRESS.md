@@ -14,15 +14,15 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-APP-01** — installable app (PWA) + Tailscale | Built. **Partly NOT owner-tested** (real Chrome install, Android, Tailscale). |
 | **DEV-DOCS-01** — README, screenshots, license, CI | Done. |
 | **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
-| **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04, D-AI-01 (PENDING). |
+| **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04. D-AI-01 decided 2026-11-29 (Gemini free tier, opt-in). |
 | **M6 Chat A** — conversations + Demo streaming API | Committed and pushed. Migration **0011**. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat B** — chat home page + Control Room nav | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 
 `origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
 DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
-not confused with the old documents commit. **GitHub CI is red** (backend job, 3 tests; see
-"DEV-PREP-01" and "Broken & known issues").
+not confused with the old documents commit. GitHub CI is **green** since run 46268839582
+(DEV-M7-A Part 1: the backend job now uses the repo `.venv`).
 
 The details of each milestone are below under "Done". Older lines further down that say "not yet
 accepted" or "not pushed" are history from the session that wrote them.
@@ -35,7 +35,7 @@ replaced by this order. Nothing below is built unless it says so.
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
 | **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C pushed; owner tested chat in Demo mode (open questions need M7) |
-| **M7** | AI Brain: provider interface (Demo / Ollama / Claude API) — provider choice is D-AI-01, **pending** | Not started |
+| **M7** | AI Brain: provider interface (Demo / Gemini; Claude API and Ollama later) — D-AI-01 | Not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
 | **M10** | Documents (**moved from the old M6**) | Part A (upload, storage, text extraction) built as DEV-M6-A; search, notes, summaries, Document Manager, PDF reports not started |
@@ -1472,7 +1472,7 @@ frontend), log in, then:
 - M6 Chat A, B, C committed and pushed. Owner tested chat: works in Demo mode; open questions get no real answer (expected, needs M7 AI brain).
 
 ## Needs owner decision
-1. **D-AI-01** (main AI brain) is still PENDING — the chat only has the Demo responder.
+1. ~~**D-AI-01** (main AI brain)~~ — decided 2026-11-29: Gemini free tier, opt-in.
 2. **Communication History** has no milestone in the v2 order; the sidebar keeps it at "M9"
    (an assumption). Which milestone should it be?
 3. **Documents page text** (`pages/Documents.tsx`) still says search/notes/summaries "come in the
@@ -1512,18 +1512,10 @@ frontend), log in, then:
   still says `engines.node >= 20.19` and CLAUDE.md says "Node >= 20"; neither was changed.
   **Owner decision needed:** raise the minimum to Node 22, or pin Vitest/jsdom to versions that
   support Node 20.
-- **GitHub CI is red (backend job).** Correction: CI *has* run on GitHub; every recent run
-  (M5 Part C, M6 Part A, v2 docs, and 46266483823 for `3dcd4a3`) failed the same 3 tests:
-  `test_app01_remote.py::test_doctor_reports_bind_address_allowed_hosts_and_tailscale`,
-  `test_app01_remote.py::test_start_refuses_to_run_new_code_on_an_unmigrated_database`,
-  `test_m4_memory_schedules.py::test_doctor_has_a_scheduler_line` (501 passed). Cause: the CI
-  job installs into the runner's Python, but these tests run `./village`, which needs the repo's
-  `.venv` (doctor prints "FAIL venv: .venv missing"; start says "not set up yet"). Locally they
-  pass. Both frontend jobs are green. **Not fixed** (the DEV-PREP-01 brief only allowed listing
-  known issues). Proposed fix, CI config only: create `.venv` in the backend job
-  (`python -m venv .venv && .venv/bin/pip install -r backend/requirements.txt`) and run
-  `../.venv/bin/pytest`. Still not verified there: the runner's shellcheck against `village`.
-  The README has no CI badge until the first green run.
+- ~~**GitHub CI is red (backend job).**~~ — fixed in DEV-M7-A Part 1: the backend job creates the
+  repo `.venv` like `./village setup` and runs `../.venv/bin/pytest`. Run 46268839582: all 3 jobs
+  green, backend **504 passed** (the runner has shellcheck, so the shellcheck test ran and passed
+  there too). The README still has no CI badge.
 - Study wards show the same text twice (name and responsibility), because the SPEC gives one
   label per ward and both fields were seeded with it. Edit either in the Templates tab.
 - Templates: default wards can be added/removed (1–9, DEV-M2-FIX-01), but Unions still cannot
