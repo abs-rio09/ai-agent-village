@@ -169,8 +169,8 @@ describe("chat home", () => {
 
     act(() => stream!.send("token", { text: "**Village " }));
     act(() => stream!.send("token", { text: "Assistant**" }));
-    await waitFor(() => expect(screen.getByTestId("assistant-message")).toHaveTextContent("Village Assistant"));
-    expect(screen.getByTestId("assistant-message").querySelector("strong")).toHaveTextContent("Village Assistant");
+    // wait for the bold text itself: the message header always says "Village Assistant" too
+    await waitFor(() => expect(screen.getByTestId("assistant-message").querySelector("strong")).toHaveTextContent("Village Assistant"));
 
     saved = [message(1, "user", "help"), message(2, "assistant", "**Village Assistant**")];
     act(() => {
