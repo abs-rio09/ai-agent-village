@@ -9,6 +9,7 @@ import { NAV_GROUPS, findPage, isBuilt } from "../nav";
 import { useSession } from "../session";
 import { useActiveBrain } from "../brain";
 import { ConnectionIndicator } from "./pwa";
+import { ReminderAlerts } from "./ReminderAlerts";
 import { BrainPill, VillageCrest, cx } from "./ui";
 
 /** The full page list. `touch` makes every row a 44 px touch target (the phone's "More" sheet). */
@@ -306,6 +307,7 @@ export default function AppShell({ user, village }: { user: User; village: Villa
             </Suspense>
           </div>
         </main>
+        <ReminderAlerts timezone={village.timezone} />
       </div>
     </div>
   );

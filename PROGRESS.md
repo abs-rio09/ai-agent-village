@@ -1784,6 +1784,18 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   Task Center; due time in the Task Center, the chat card and the brain's village facts.
   pytest 606 passed + 1 skipped, Vitest 266 passed (one unrelated Vitest failure seen once while
   pytest ran in parallel; 3 reruns green, not identified), build OK. Not checked in a browser.
+  Commit `25e0d68`, CI run **46493444495**: all 3 jobs green.
+- **DEV-TASK-02 — reminder at the due time.** Migration **0014** (`task.reminded_at`). New
+  `app/reminders.py`: a system job ("system:reminders", in-memory job store, not counted as a
+  schedule job) runs every minute **and once at start**; a due, open reminder is claimed with a
+  conditional UPDATE (`reminded_at IS NULL`) → fires exactly once, posts "⏰ Reminder: …" with the
+  task card to its chat. `GET /api/tasks/reminders`, `POST /api/tasks/{id}/snooze` (default 10 min).
+  Frontend: `ReminderAlerts` toast on every page (Done / Snooze 10 min; "Desktop alerts" button asks
+  for browser-notification permission once, on click), chat card Done / Snooze. **Real check** on a
+  scratch server (port 8031, real APScheduler): a 1-minute reminder fired ~52 s after due (the
+  check is once a minute); one that came due while the server was stopped fired at once on start;
+  another restart → still no duplicate. Toast + browser notification **not checked in a real
+  browser** (Vitest only). pytest 613 passed + 1 skipped, Vitest 274 passed, build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01

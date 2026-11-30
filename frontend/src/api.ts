@@ -345,6 +345,16 @@ export interface Task {
   error: string | null;
   /** When it is due (DEV-TASK-01: "remind me … tomorrow at 9am"); null = no due date. */
   due_at?: string | null;
+  /** When the due reminder fired (DEV-TASK-02); null = not yet (or snoozed). */
+  reminded_at?: string | null;
+}
+
+/** A reminder that fired and is still open (GET /api/tasks/reminders). */
+export interface FiredReminder {
+  id: number;
+  title: string;
+  due_at: string | null;
+  reminded_at: string;
 }
 
 /** Held tasks (kept by the Central Manager, never run): only these can be marked done by hand. */
@@ -1007,6 +1017,8 @@ export const api = {
     request<Task>("POST", "/api/tasks", input),
   cancelTask: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/cancel`),
   markTaskDone: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/done`),
+  snoozeTask: (id: number, minutes = 10) => request<TaskDetail>("POST", `/api/tasks/${id}/snooze`, { minutes }),
+  firedReminders: () => request<FiredReminder[]>("GET", "/api/tasks/reminders"),
 
   // tools, approvals, audit log
   tools: () => request<CatalogItem[]>("GET", "/api/tools"),

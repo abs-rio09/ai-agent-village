@@ -50,7 +50,11 @@ def test_remind_me_always_creates_a_reminder_kept_by_the_central_manager(api: Te
     found, _ = say(api, new_chat(api)["id"], text)  # no agent, no matching Upazila needed
     reply = answer_text(found)
     assert "personal reminder" in reply and "Central Manager" in reply and "NOT DONE" not in reply
-    assert "does not send you a message at a set time yet" in reply  # honest about what a reminder is
+    # honest about what a reminder does (DEV-TASK-02: an alert only when a time was given)
+    if text == NLP:
+        assert "At the due time I post a ⏰ reminder in this chat" in reply
+    else:
+        assert "No time was given, so there is no alert at a set time" in reply
     task = detail(api, done_of(found)["task_id"])
     assert (task["kind"], task["status"], task["assigned_agent"]["id"]) == ("reminder", "ASSIGNED", manager_id(api))
     assert task["title"] == text.strip() and task["error"] is None

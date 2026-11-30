@@ -14,6 +14,10 @@ same audit log as a request typed by the Chairman.
     schedule are folded into one (coalesce).
 
 Built-in schedules: "Agent health check" (every 10 minutes) and "Daily report" (21:00).
+
+One system job lives beside them in an in-memory job store (not a schedule row, not counted as a
+schedule job): "system:reminders" runs app.reminders.check every minute and once at start, so
+reminders that came due while the village was stopped fire right away (DEV-TASK-02).
 """
 
 from __future__ import annotations
@@ -246,6 +250,10 @@ def fire(schedule_id: int) -> None:
 # ---------------------------------------------------------------- APScheduler
 
 
+SYSTEM_STORE = "system"
+REMINDER_JOB = "system:reminders"
+
+
 def job_id(schedule_id: int) -> str:
     return f"schedule:{schedule_id}"
 
@@ -264,8 +272,10 @@ class VillageScheduler:
 
     def start(self) -> None:
         from apscheduler.executors.pool import ThreadPoolExecutor
+        from apscheduler.jobstores.memory import MemoryJobStore
         from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
         from apscheduler.schedulers.background import BackgroundScheduler
+        from apscheduler.triggers.interval import IntervalTrigger
 
         if self.running:
             return
@@ -274,13 +284,25 @@ class VillageScheduler:
             tz = village_timezone(db)
         self.timezone = tz.key
         self._scheduler = BackgroundScheduler(
-            jobstores={"default": SQLAlchemyJobStore(engine=get_engine(), tablename="apscheduler_jobs")},
+            jobstores={
+                "default": SQLAlchemyJobStore(engine=get_engine(), tablename="apscheduler_jobs"),
+                SYSTEM_STORE: MemoryJobStore(),  # system jobs: rebuilt at every start, never stored
+            },
             executors={"default": ThreadPoolExecutor(2)},  # jobs only insert one row; two threads are plenty
             job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": None},
             timezone=tz,
         )
         self._scheduler.start()
         self.sync()
+        self._scheduler.add_job(
+            "app.reminders:check",
+            trigger=IntervalTrigger(minutes=1, timezone=tz),
+            id=REMINDER_JOB,
+            name="Reminders",
+            jobstore=SYSTEM_STORE,
+            next_run_time=datetime.now(UTC),  # at once: reminders missed while stopped fire now
+            replace_existing=True,
+        )
         log.info("scheduler started: %s job(s), timezone %s", len(self._scheduler.get_jobs()), tz.key)
 
     def stop(self) -> None:
@@ -344,12 +366,16 @@ class VillageScheduler:
             self.apply(schedule)
         wanted = {job_id(schedule.id) for schedule in schedules}
         with self._lock:
-            for job in self._scheduler.get_jobs():
+            for job in self._scheduler.get_jobs(jobstore="default"):
                 if job.id not in wanted:
                     self._scheduler.remove_job(job.id)
 
     def job_ids(self) -> list[str]:
-        return sorted(job.id for job in self._scheduler.get_jobs()) if self.running else []
+        """The jobs of schedule rows (system jobs such as the reminder check are not counted)."""
+        return sorted(job.id for job in self._scheduler.get_jobs(jobstore="default")) if self.running else []
+
+    def has_reminder_job(self) -> bool:
+        return self.running and self._scheduler.get_job(REMINDER_JOB, jobstore=SYSTEM_STORE) is not None
 
     def job_next_run(self, schedule_id: int) -> datetime | None:
         """The next run as APScheduler itself has it (naive UTC); None when paused or unknown."""

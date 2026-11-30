@@ -311,6 +311,8 @@ class Task(Timestamps, Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # When the task is due (naive UTC; DEV-TASK-01). Set from "remind me … tomorrow at 9am".
     due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the due reminder was shown (DEV-TASK-02); NULL = not yet. Snooze clears it.
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class AgentMessage(Base):

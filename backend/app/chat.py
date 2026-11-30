@@ -271,10 +271,15 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
             output="Personal reminder, kept by the Central Manager (no routing needed).",
             due_at=due.due_at,
         )
+        alert = (
+            "At the due time I post a ⏰ reminder in this chat and open village pages show an alert "
+            "(only while the village is running; if it is stopped then, the reminder comes at the next start)."
+            if due.due_at is not None
+            else "No time was given, so there is no alert at a set time — the reminder is the open task."
+        )
         return Answer(
             f"Task **#{task.id}** was created: a **personal reminder**{when}, kept by the **Central Manager** "
-            f"(reminders need no Upazila or keyword).\n\n{_STILL_OPEN} "
-            "Note: the village does not send you a message at a set time yet — the reminder is the open task.",
+            f"(reminders need no Upazila or keyword).\n\n{_STILL_OPEN} {alert}",
             agent_id=manager.id,
             task_id=task.id,
         )

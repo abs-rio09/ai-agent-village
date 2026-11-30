@@ -6,7 +6,7 @@ import { ExternalLink, ShieldCheck } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
 
-import { api, errorMessage, type Approval, type TaskDetail } from "../api";
+import { api, errorMessage, isHeldOpen, type Approval, type TaskDetail } from "../api";
 import { useLive } from "../live";
 import { TaskStatusBadge, formatTime } from "./agents";
 import { Button } from "./ui";
@@ -26,6 +26,7 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
+  const [acting, setActing] = useState<"done" | "snooze" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +56,19 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
     }
   }
 
+  async function act(action: "done" | "snooze") {
+    setActing(action);
+    setError(null);
+    try {
+      await (action === "done" ? api.markTaskDone(taskId) : api.snoozeTask(taskId, 10));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      await load();
+      setActing(null);
+    }
+  }
+
   if (gone) {
     return <p data-testid="chat-task-card" className="mt-2 text-xs text-mist-500">Task #{taskId} is no longer in the village.</p>;
   }
@@ -76,6 +90,18 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
             <p data-testid="chat-task-due" className="mt-0.5 text-xs text-mist-400">
               Due: <span className="text-mist-200">{formatTime(task.due_at)}</span>
             </p>
+          )}
+          {isHeldOpen(task) && (
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" busy={acting === "done"} disabled={acting !== null} onClick={() => void act("done")}>
+                Done
+              </Button>
+              {task.kind === "reminder" && task.reminded_at && (
+                <Button size="sm" variant="ghost" busy={acting === "snooze"} disabled={acting !== null} onClick={() => void act("snooze")}>
+                  Snooze 10 min
+                </Button>
+              )}
+            </div>
           )}
           {task.status === "FAILED" && task.error && <p className="mt-1 text-xs text-clay-300">{task.error}</p>}
           {approval && approval.status === "PENDING" && (

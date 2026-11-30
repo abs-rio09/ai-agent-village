@@ -5,16 +5,16 @@ Tasks are executed by the background worker (app/task_runner.py), never inside a
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import task_runner  # the module, not its names: task_runner imports this package too
-from app.db import as_utc, get_session
+from app.db import as_utc, get_session, utcnow
 from app.models import Agent, AgentMessage, AgentTemplate, Approval, Task
 from app.security import AuthContext, current_auth
 from app.task_status import ACTIVE, ASSIGNED, CANCELLED, QUEUED, RUNNING, SUCCEEDED, TERMINAL
@@ -67,6 +67,7 @@ class TaskOut(BaseModel):
     completed_at: datetime | None
     error: str | None
     due_at: datetime | None = None  # DEV-TASK-01: set by "remind me … tomorrow at 9am"
+    reminded_at: datetime | None = None  # DEV-TASK-02: when the due reminder fired (None = not yet)
 
 
 class MessageOut(BaseModel):
@@ -154,6 +155,7 @@ def _tasks_out(db: Session, tasks: list[Task]) -> list[TaskOut]:
                 completed_at=as_utc(task.completed_at),
                 error=task.error,
                 due_at=as_utc(task.due_at),
+                reminded_at=as_utc(task.reminded_at),
             )
         )
     return result
@@ -260,6 +262,29 @@ def list_tasks(
     return _tasks_out(db, list(db.execute(query).scalars()))
 
 
+class ReminderOut(BaseModel):
+    id: int
+    title: str
+    due_at: datetime | None
+    reminded_at: datetime
+
+
+@router.get("/reminders", response_model=list[ReminderOut])
+def fired_reminders(db: Session = Depends(get_session)) -> list[ReminderOut]:
+    """Reminders that fired (DEV-TASK-02) and are still open: the toast shows each one once per
+    firing (the browser keys it by id + reminded_at)."""
+    found = db.execute(
+        select(Task)
+        .where(Task.kind == "reminder", Task.status == ASSIGNED, Task.reminded_at.is_not(None))
+        .order_by(Task.reminded_at.desc(), Task.id.desc())
+        .limit(20)
+    ).scalars()
+    return [
+        ReminderOut(id=task.id, title=task.title, due_at=as_utc(task.due_at), reminded_at=as_utc(task.reminded_at))  # type: ignore[arg-type]
+        for task in found
+    ]
+
+
 @router.get("/{task_id}", response_model=TaskDetail)
 def get_task(task_id: int, db: Session = Depends(get_session)) -> TaskDetail:
     return _detail(db, _get_task(db, task_id))
@@ -316,5 +341,25 @@ def mark_done(task_id: int, auth: AuthContext = Depends(current_auth), db: Sessi
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This task changed ({task.status}); nothing was marked.")
     db.commit()
     task_runner.settle_agent(db, task.assigned_agent_id)
+    db.commit()
+    return _detail(db, task)
+
+
+class SnoozeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    minutes: int = Field(default=10, ge=1, le=24 * 60)
+
+
+@router.post("/{task_id}/snooze", response_model=TaskDetail)
+def snooze(task_id: int, body: SnoozeIn | None = None, db: Session = Depends(get_session)) -> TaskDetail:
+    """Show an open reminder again in `minutes` (default 10): due_at moves, reminded_at clears."""
+    task = _get_task(db, task_id)
+    if task.kind != "reminder" or task.status != ASSIGNED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only an open reminder can be snoozed.")
+    now = utcnow()
+    task.due_at = now + timedelta(minutes=(body or SnoozeIn()).minutes)
+    task.reminded_at = None
+    task.updated_at = now
     db.commit()
     return _detail(db, task)
