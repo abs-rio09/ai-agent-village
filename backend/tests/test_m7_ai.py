@@ -338,18 +338,43 @@ def test_ollama_stopping_half_way_keeps_the_text_and_says_why(api: TestClient, m
 
 
 def test_rules_and_work_still_skip_ollama(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """With Ollama on, replies made by fixed rules are marked "rules" (badge "Rules", DEV-UI-01)."""
     turn_on(api)
     fake = use(monkeypatch, FakeOllama(lambda request: ndjson("should not be used")))
     conversation = new_chat(api)
     found, _ = say(api, conversation["id"], "status")
-    assert "Village status" in answer_text(found) and done_of(found)["provider"] == "demo"
+    assert "Village status" in answer_text(found) and done_of(found)["provider"] == "rules"
     found, _ = say(api, conversation["id"], "help")
-    assert "Ollama (local)" in answer_text(found)
+    assert "Ollama (local)" in answer_text(found) and done_of(found)["provider"] == "rules"
+    assert done_of(found)["model"] is None
     found, _ = say(api, conversation["id"], "remind me to water the plants")
     assert done_of(found)["task_id"] is not None or "NOT DONE" in answer_text(found)
+    assert done_of(found)["provider"] == "rules"
     found, _ = say(api, conversation["id"], "@Nobody do the dishes")
-    assert "NOT DONE" in answer_text(found)
+    assert "NOT DONE" in answer_text(found) and done_of(found)["provider"] == "rules"
     assert fake.requests == []
+    # saved that way too, so the badge stays "Rules" when the chat is opened again
+    answers = [row for row in stored(api, conversation["id"]) if row["role"] == "assistant"]
+    assert [row["provider"] for row in answers] == ["rules"] * 4
+
+
+def test_in_demo_mode_rule_replies_keep_the_demo_badge(api: TestClient) -> None:  # noqa: F811
+    conversation = new_chat(api)
+    for text in ("status", "help", "remind me to water the plants", "@Nobody do the dishes"):
+        found, _ = say(api, conversation["id"], text)
+        assert done_of(found)["provider"] == "demo", text
+    answers = [row for row in stored(api, conversation["id"]) if row["role"] == "assistant"]
+    assert {row["provider"] for row in answers} == {"demo"}
+
+
+def test_an_ai_answer_keeps_the_ollama_badge_next_to_rule_replies(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    turn_on(api)
+    use(monkeypatch, FakeOllama(lambda request: ndjson("Paris.")))
+    conversation = new_chat(api)
+    found, _ = say(api, conversation["id"], "help")
+    assert done_of(found)["provider"] == "rules"
+    found, _ = say(api, conversation["id"], "Capital of France?")
+    assert done_of(found)["provider"] == "ollama" and done_of(found)["model"] == "qwen2.5:1.5b"
 
 
 def test_every_ai_route_needs_a_session(api: TestClient) -> None:  # noqa: F811

@@ -18,8 +18,10 @@ import { useSession } from "../session";
 // ---------------------------------------------------------------- small pieces
 
 // D-AI-01 (revised): every answer says who wrote it — "Demo" or "Ollama · <model> (local)".
+// "rules": help, status or work → Task answered by fixed rules while an AI brain is on (DEV-UI-01).
 export const PROVIDER_LABEL: Record<string, string> = {
   demo: "Demo",
+  rules: "Rules",
   ollama: "Ollama (local)",
   anthropic: "Claude API",
 };

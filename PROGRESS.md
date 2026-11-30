@@ -1604,6 +1604,31 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   installed PWA may show the old page until its update toast is accepted.
 - Not checked: Firefox/Safari, a real phone, the look in the owner's own browser.
 
+## DEV-UI-01 badge fix — "Rules" for fixed-rule replies (2026-11-30)
+- Items 1–6 and 8 of the second DEV-UI-01 brief were already done in `ca4ede0` (see "DEV-UI-01"
+  above); this adds item 7.
+- Backend (`app/api/chat.py` `answer_for`, `app/chat.py` `RULES_PROVIDER`): when the Ollama brain
+  is on, replies made by fixed rules — `help`, `status`, work → Task and @mentions — are sent and
+  saved with `provider: "rules"`. AI answers keep `ollama` + the model; in Demo mode every reply
+  keeps `demo`; a failed Ollama answer that Demo replaced keeps `demo`. No migration (the column
+  is a free `String(32)`). Rule replies saved before this change keep their old "Demo" badge.
+- Frontend: `PROVIDER_LABEL.rules = "Rules"`.
+- Tests: pytest **534 passed, 1 skipped** (shellcheck not installed): the Ollama rules test now
+  expects `rules` for all four (sent and saved) + 2 new (Demo mode keeps `demo`; AI answer keeps
+  `ollama` next to a rule reply). Vitest **256 passed** (19 files; 2 new: streamed `help` with
+  Ollama on → "Rules"; saved Rules / Ollama / Demo badges side by side). Build OK, no size warning.
+- Real check (scratch server, real Ollama): `help`, `status`, "remind me to water the plants" →
+  `rules`; "What is 2+2? One word." → `ollama` / `qwen2.5:1.5b`.
+- **⚠ Live village outage (assistant's fault), about 1–2 minutes around 20:46–20:48.** The scratch
+  check `export`ed `VILLAGE_ENV_FILE` / `VILLAGE_DB_PATH` / `VILLAGE_PORT`, and the
+  `./village restart` meant for the live village ran in the same shell: it stopped the live
+  village (shared PID file) and started a copy on the scratch config (port 8041, scratch DB). The
+  live database was not touched. Fixed at once: the stray copy was stopped and the live village
+  started with those variables unset; doctor **no failures**, port 8000, scheduler running (2
+  jobs), migration 0012. The live chat brain is **Ollama** (chosen by the owner) and doctor's
+  `ai:` line PASSes. The live village now runs the Rules-badge code.
+- Not checked in a browser: the Rules badge on the live page (Vitest + API only).
+
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
 1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
@@ -1736,6 +1761,8 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+DEV-UI-01 badge fix (2026-11-30): "Rules" badge — see that section (includes a ~1–2 min live
+outage caused by the assistant, fixed). Before it, in the same day:
 DEV-UI-01 (2026-11-30): Claude-style chat home layout, frontend only — see "DEV-UI-01" above.
 Vitest 254 passed, build OK. Commit `ca4ede0`, pushed; CI run **46438510836**: all 3 jobs green.
 

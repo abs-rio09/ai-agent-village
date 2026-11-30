@@ -22,6 +22,10 @@ from sqlalchemy.orm import Session
 from app.models import Agent, Approval, Task
 
 DEMO_PROVIDER = "demo"
+# A reply made by fixed rules (help, status, work → Task, @mentions) while an AI brain is on: its
+# badge says "Rules", so it is not mistaken for an AI answer (DEV-UI-01). In Demo mode every
+# reply keeps "demo".
+RULES_PROVIDER = "rules"
 DEFAULT_TITLE = "New chat"
 TITLE_MAX = 120
 CHUNK_CHARS = 12  # characters per "token" event
@@ -84,7 +88,8 @@ def status_text(db: Session) -> str:
 
 
 def rule_answer(db: Session, text: str, brain: str = DEMO_PROVIDER) -> Answer | None:
-    """help and status: answered from rules and the database in every mode (provider "demo")."""
+    """help and status: answered from rules and the database in every mode (provider "demo"; the
+    caller marks it "rules" when an AI brain is on)."""
     if _HELP.search(text):
         return Answer(help_text(brain))
     if _STATUS.search(text):

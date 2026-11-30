@@ -365,16 +365,17 @@ def history_of(db: Session, conversation_id: int, limit: int = HISTORY_MESSAGES)
 
 def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthContext) -> Reply:
     """What the assistant says to `text`. Work messages and @mentions become tasks (M6 Chat C) and
-    help/status come from the rules, in every mode; open questions go to the chosen brain."""
+    help/status come from the rules, in every mode; open questions go to the chosen brain. With an
+    AI brain on, rule replies are marked provider "rules" (badge "Rules"); in Demo mode "demo"."""
+    live = brain.active(db)
     work = chat.give_work(db, text, auth.user.username, conversation.id)
     if work is not None:
-        return Reply(work)
-    live = brain.active(db)
+        return Reply(work if live is None else replace(work, provider=chat.RULES_PROVIDER))
     if live is None:
         return Reply(chat.demo_answer(db, text))
     rule = chat.rule_answer(db, text, brain=live.name)
     if rule is not None:
-        return Reply(rule)
+        return Reply(replace(rule, provider=chat.RULES_PROVIDER))
     village = db.execute(select(Village)).scalars().first()
     return Reply(
         chat.demo_answer(db, text),  # only shown if Ollama cannot answer

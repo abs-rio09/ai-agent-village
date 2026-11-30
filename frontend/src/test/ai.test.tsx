@@ -150,6 +150,54 @@ describe("chat with the AI brain", () => {
     expect(chip).toHaveAttribute("href", "/settings#ai-brain");
   });
 
+  it("with Ollama on, \"help\" (fixed rules) gets the Rules badge, not Demo", async () => {
+    let saved: ChatMessage[] = [];
+    let stream: ReturnType<typeof sseResponse> | null = null;
+    mockFetch({
+      ...BASE,
+      "GET /api/ai/settings": { body: OLLAMA_ON },
+      "GET /api/chat/conversations": { body: [{ id: 1, title: "Q", created_at: "2026-11-29T01:00:00Z", updated_at: "2026-11-29T01:00:00Z" }] },
+      "GET /api/chat/conversations/1/messages": () => ({ body: saved }),
+      "POST /api/chat/conversations/1/messages": (init) => {
+        stream = sseResponse(init?.signal);
+        return { body: null, raw: stream.response };
+      },
+    });
+    const user = renderApp("/?c=1");
+    await user.type(await screen.findByRole("textbox", { name: "Message" }), "help{Enter}");
+    await waitFor(() => expect(stream).not.toBeNull());
+    act(() => {
+      stream!.send("token", { text: "Village Assistant — Ollama (local)." });
+      stream!.send("done", { message_id: 2, user_message_id: 1, provider: "rules", model: null, task_id: null, notice: null });
+    });
+    await waitFor(() => expect(screen.getByTestId("provider-badge")).toHaveTextContent(/^Rules$/));
+    saved = [message(1, "user", "help", null), message(2, "assistant", "Village Assistant — Ollama (local).", "rules")];
+    act(() => stream!.close());
+    await waitFor(() => expect(screen.queryByText("writing…")).not.toBeInTheDocument());
+    expect(screen.getByTestId("provider-badge")).toHaveTextContent(/^Rules$/);
+  });
+
+  it("saved rule replies say Rules, AI answers say Ollama · <model> (local), Demo replies say Demo", async () => {
+    mockFetch({
+      ...BASE,
+      "GET /api/ai/settings": { body: OLLAMA_ON },
+      "GET /api/chat/conversations": { body: [{ id: 1, title: "Q", created_at: "2026-11-29T01:00:00Z", updated_at: "2026-11-29T01:00:00Z" }] },
+      "GET /api/chat/conversations/1/messages": {
+        body: [
+          message(1, "user", "status", null),
+          message(2, "assistant", "Village status.", "rules"),
+          message(3, "user", "Capital of France?", null),
+          message(4, "assistant", "Paris.", "ollama", MODEL),
+          message(5, "user", "older question", null),
+          message(6, "assistant", "Demo answer.", "demo"),
+        ],
+      },
+    });
+    renderApp("/?c=1");
+    await waitFor(() => expect(screen.getAllByTestId("provider-badge")).toHaveLength(3));
+    expect(screen.getAllByTestId("provider-badge").map((badge) => badge.textContent)).toEqual(["Rules", BADGE, "Demo"]);
+  });
+
   it("a streamed Ollama answer gets the model badge", async () => {
     let saved: ChatMessage[] = [];
     let stream: ReturnType<typeof sseResponse> | null = null;
