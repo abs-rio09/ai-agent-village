@@ -52,7 +52,7 @@ describe("Task Center", () => {
     const list = screen.getByRole("region", { name: "Tasks" });
     const row = await within(list).findByRole("link", { name: /#5 help me prepare for my exam/ });
     expect(within(row).getByTestId("task-status")).toHaveTextContent("QUEUED");
-    expect(row).toHaveAttribute("aria-current", "true"); // the new request is opened
+    await waitFor(() => expect(row).toHaveAttribute("aria-current", "true")); // the new request is opened (after the navigation)
     expect(within(form).getByLabelText("Request")).toHaveValue("");
 
     const panel = await screen.findByRole("region", { name: "Task 5" });
