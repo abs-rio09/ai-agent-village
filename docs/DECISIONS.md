@@ -177,8 +177,8 @@ Decided by the owner on 2026-11-26 (DEV-M6-A).
 - **D-V2-02 (2026-11-26):** Chat answers stream over a per-message SSE response (POST /api/chat/... returns text/event-stream). The global /api/events stream stays hints-only (D-UI-01 unchanged).
 - **D-V2-03 (2026-11-26):** Voice speech-to-text is local (faster-whisper or whisper.cpp, small model). Browser Web Speech API recognition is not used by default (it sends audio to Google). Text-to-speech starts with browser speechSynthesis.
 - **D-V2-04 (2026-11-26):** Suggestions never change anything by themselves; the owner accepts first. Max 3 proactive suggestions per day. Strict-mode agents never give suggestions.
-- **D-AI-01 (revised 2026-11-30, DEV-M7-B):** Chat brain = **Ollama on this PC** (127.0.0.1:11434, fixed), opt-in, default model `qwen2.5:1.5b`. Demo stays the default. Badge shows "Ollama · <model> (local)" or "Demo". Nothing leaves the PC; no key. Claude API may come later through the same provider interface. Gemini is removed from the code.
-  - ~~D-AI-01 (2026-11-29): Gemini API free tier (Flash model) as main, opt-in.~~ — superseded by the revision above. (That line had replaced the earlier "D-AI-01 (PENDING)" placeholder.)
+- **D-AI-01 (revised 2026-11-30, DEV-M7-B):** Chat brain = **Ollama on this PC** (127.0.0.1:11434, fixed), opt-in, default model `qwen2.5:1.5b`. Demo stays the default. Badge shows "Ollama · <model> (local)" or "Demo". Nothing leaves the PC; no key. Claude API may come later through the same provider interface.
+  - The first version of D-AI-01 (2026-11-29: an opt-in cloud free-tier API) was superseded by this revision and its code removed in DEV-M7-B; see `CHANGELOG.md` and git history (`b87e27a`). (It had replaced the earlier "D-AI-01 (PENDING)" placeholder.)
 
 Note: "M6" in the "Documents (M6)" section above is the old numbering. That work (DEV-M6-A,
 Part A) is built; under D-V2-01 the rest of Documents (search, notes, summaries, Document
@@ -217,38 +217,25 @@ Choices made while building (owner asleep; nothing here changes a fixed decision
   - The task card approves/rejects through the existing `/api/approvals/{id}/approve|reject`
     endpoints — no new decision path.
 
-## AI brain (M7-A, DEV-M7-A) — Gemini, SUPERSEDED
+## AI brain (M7-A, DEV-M7-A)
 
-**Superseded 2026-11-30 by D-AI-01 (revised) and D-M7B-01..05 below.** The Gemini code
-(`app/ai/gemini.py`, the key routes, `VILLAGE_GEMINI_*` settings) was removed in DEV-M7-B. Kept
-here as history. D-M7A-03 (what keeps its rules), D-M7A-04 (failure → plain words + Demo) and
-D-M7A-06 (`app/ai/providers.py` interface) still hold, with "Ollama" in place of "Gemini".
+M7-A built the chat provider interface with a first, opt-in cloud brain. That brain was removed
+on 2026-11-30 (D-AI-01 revised, DEV-M7-B); its storage, key-header and health decisions
+(D-M7A-01, -02, -05) went with it and are kept only in git history (`b87e27a`). These still hold,
+for the Ollama brain:
 
-Choices made while building D-AI-01 (nothing here changes a fixed decision):
-
-- *(superseded)* **D-M7A-01 — Where things are stored:** the Gemini key only in `data/.env`
-  (`VILLAGE_GEMINI_API_KEY`, written with `save_env_value`, mode 600); the Demo/Gemini switch in
-  `app_meta` (`chat_provider`, not a secret); the model ID is the setting `VILLAGE_GEMINI_MODEL`
-  (default `gemini-3.8-flash`: the newest stable Flash model with a free tier on Google's model and
-  pricing pages, 2026-11-29). No migration: the old `village.ai_mode` CHECK constraint is not
-  touched (changing it would rebuild the `village` table).
-- *(superseded)* **D-M7A-02 — The key goes in the `x-goog-api-key` header,** not in `?key=` as Google's
-  stream example shows, so it can never appear in a logged URL. A real call with a fake key was
-  answered by Google with HTTP 400 INVALID_ARGUMENT (the key was read and refused); a real key was
-  NOT tried.
-- **D-M7A-03 — What still uses rules when Gemini is on:** work messages and @mentions (Tasks),
-  `status` (counted from the database) and `help`. Gemini gets only open questions, with the
-  persona prompt and the last 10 user/assistant messages (leading assistant messages dropped so
-  the list starts with the user). No memory, tasks or village data (M7-B).
-- **D-M7A-04 — Failures:** any Gemini failure before the first piece → the reply says why in plain
+- **D-M7A-03 — What still uses rules when the AI brain is on:** work messages and @mentions
+  (Tasks), `status` (counted from the database) and `help` (badge "Rules" since DEV-UI-01). The
+  brain gets only open questions, with the persona prompt and the recent user/assistant messages
+  (leading assistant messages dropped so the list starts with the user); since DEV-M7-C also the
+  read-only village facts.
+- **D-M7A-04 — Failures:** any brain failure before the first piece → the reply says why in plain
   words and the Demo answer follows (badge "Demo", `done.notice` set). A failure after some text
-  keeps that text and adds "(Gemini stopped before the end: …)". Google's own error text is never
-  shown; the log gets the HTTP status only. One failure does not switch Gemini off.
-- *(superseded)* **D-M7A-05 — `GET /api/health` `demo_mode`** is now also false when the Gemini brain is on
-  (chosen and a key set). The old rule (an Anthropic key makes it false) is kept.
+  keeps that text and adds a "stopped before the end" note. One failure does not switch the brain
+  off.
 - **D-M7A-06 — The chat provider interface is `app/ai/providers.py`** (async `stream()`), separate
-  from `app/providers/` (the task-agent interface from M3). Claude API and Ollama are stubs there:
-  not enabled, not tested, not selectable.
+  from `app/providers/` (the task-agent interface from M3). The Claude API provider there is a
+  stub: not enabled, not tested, not selectable.
 
 ## AI brain, Ollama (M7-B, DEV-M7-B)
 

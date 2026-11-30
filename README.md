@@ -9,16 +9,20 @@
 ![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow)
 
-![Village Overview: real counts of Upazilas, Unions, Wards and Offices](docs/screenshots/overview.png)
+![Chat home in Demo mode: "remind me…" became reminder Task #1, and "status" is answered from the database](docs/screenshots/chat-home.png)
 
 ## What is it?
 
 AI Agent Village is a personal, single-user platform for managing AI agents from one web
 dashboard, running entirely on your own PC. Its structure is modelled on a Bangladeshi
 administrative village: **Village → Central Administration → Upazila → Union → Ward → Office →
-Agents**. Today the foundation, the organization layer and the first agent layer work: agents are
-created from templates and a Central Manager routes requests to them. Replies still come from a
-rule-based Demo provider, not from an AI model (see [Status](#status)).
+Agents**. The home page is a **chat with the Village Assistant**: ask a question, or give work
+("remind me…", "make…", "@Mina …") and it becomes a Task that the village runs. The pages for the
+organization, agents, tasks, approvals and the map sit one click away in the **Control Room**.
+
+The chat's brain is either **Demo** (the default: fixed rules, no AI, no key, no network) or a
+small **Ollama** model running on your own PC. Agents' tasks still use the rule-based Demo
+provider (see [Status](#status)).
 
 ## Status
 
@@ -31,8 +35,8 @@ Built one milestone at a time. Each milestone is tested before the next one star
 | **M3** | Agents and tasks: agent registry and templates, Demo provider, Central Manager routing, task queue, delegation | ✅ Built, tested (owner sign-off on the live install pending) |
 | **M4** | Control: tool registry, enforced permissions, approvals, audit log, memory scopes, scheduler | ✅ Built, tested (owner sign-off on the live install pending) |
 | **M5** | Dashboard & map: real overview numbers, recent activity, robot avatars, interactive village map | ✅ Built, tested (owner sign-off on the live install pending) |
-| **M6** | Chat Home: chat as the home page; the pages above move under "Control Room" | ⏳ Planned |
-| **M7** | AI Brain: one provider interface (Demo / local Ollama / Claude API) | ⏳ Planned |
+| **M6** | Chat Home: chat as the home page; the pages above move under "Control Room" | ✅ Built, tested (owner tested chat in Demo mode) |
+| **M7** | AI Brain: one provider interface; Demo and local Ollama work, Claude API later | 🚧 Parts A–C built (Ollama tested on this PC; owner checks pending) |
 | **M8** | Voice: push-to-talk, local speech-to-text | ⏳ Planned |
 | **M9** | Suggestions: inbox, daily brief, feedback | ⏳ Planned |
 | **M10** | Documents: upload, storage and text extraction are built (not yet accepted by the owner); search, notes and reports are planned | 🚧 Partly built |
@@ -42,9 +46,40 @@ Built one milestone at a time. Each milestone is tested before the next one star
 
 ✅ done · 🚧 in progress · ⏳ planned. The plan is chat-first since 2026-11-26 (see
 [`docs/ASSISTANT.md`](docs/ASSISTANT.md)). [`PROGRESS.md`](PROGRESS.md) is the detailed, honest
-log, including known issues.
+log, including known issues; [`CHANGELOG.md`](CHANGELOG.md) has one line per piece of work.
 
 ## Features (working today)
+
+**Chat home (M6)**
+
+- **Chat is the home page**: conversation list on the left, the chat in the middle, streamed
+  answers with Markdown and code blocks, a Stop button. Conversations are saved in SQLite and can
+  be searched, renamed and deleted.
+- **Give work in plain words**: a message that starts with *remind me / make / create / ask / do*
+  becomes a **Task** through the Central Manager, shown as a card with its live status. Approve or
+  reject a waiting action right on the card. `@Agent …` gives the job to that agent directly.
+- **"remind me …"** always becomes an open reminder Task kept by the Central Manager. The village
+  does **not** send a notification at a set time yet.
+- **Work never fails just because no keyword matched**: with Ollama on, the model picks one of
+  your active agents; otherwise (or if its answer is not a real agent name) the request is kept
+  as an open general Task. The chat says which happened.
+- **`status` and `help`** are answered from the database by fixed rules, never guessed.
+
+**AI brain (M7)**
+
+- **Demo works with no AI at all.** It is the default: rule answers only, and for an open question
+  it says plainly that it is in Demo mode and did not guess.
+- **Ollama, on this PC** (opt-in): the chat answers open questions with a small local model
+  (`qwen2.5:1.5b` by default) at `http://127.0.0.1:11434`. No key; nothing leaves the PC. Choose
+  it in **Control Room → Settings → AI brain**, with a **Test connection** button and the list of
+  installed models.
+- **The brain reads village facts, read-only**: your open tasks, pending approvals, agents and
+  schedules, so "what tasks are open?" gets a real answer. It cannot change anything; it does not
+  see memories or documents.
+- **Every answer says who wrote it**: a badge **Ollama · ‹model› (local)** for AI answers,
+  **Rules** for replies made by fixed rules (help, status, work → Task, @mentions) while Ollama is
+  on, and **Demo** in Demo mode. The header pill shows which brain is active. If Ollama is not
+  running, the reply says so and the Demo answer follows.
 
 **Foundation (M1)**
 
@@ -52,8 +87,8 @@ log, including known issues.
 - **First-run wizard** in the browser (6 steps) that creates the village and the admin account in
   one database transaction.
 - **Login** with argon2id password hashing, server-side sessions and a login lockout.
-- **Control-center UI**: dark dashboard with all 22 pages of the spec in the sidebar. The 14 pages
-  that are not built yet say "Coming in M‹n›" and show no data.
+- **Control-center UI**: a dark app shell; the sidebar has the Chat, the Control Room and a "More"
+  group. Pages that are not built yet say "Coming in M‹n›" and show no data.
 - **No fake numbers**: everything on screen comes from the backend.
 
 **Organization (M2)**
@@ -124,17 +159,24 @@ log, including known issues.
   **List view** of the same data, at the same address, is the keyboard and screen-reader way in.
   Hand-drawn SVG only: no images, no map library.
 
-> **Not there yet:** no AI model is connected. Routing is keyword matching, replies are Demo text,
-> and the Ollama and Anthropic providers are not implemented or contacted. The four sensitive
+> **Not there yet:** only the chat can use an AI model (Ollama); agents doing tasks still answer
+> with Demo text, and routing is keyword matching first. A task cannot be marked done yet (only
+> cancelled), and a reminder sends nothing at its time. The Claude API provider is a stub and has
+> never been contacted. Voice, suggestions and Bangla work words are not built. The four sensitive
 > tools are placeholders: an approved request is only recorded ("approved — no external connector
 > yet") and nothing is sent, deleted, paid or published. Documents, calendar, product and
 > inventory tools are registered but answer "not available yet".
 
 ## Screenshots
 
-Real screenshots of the running app on a throwaway demo database.
+Real screenshots of the running app on a throwaway demo database. The chat screenshot above is
+from 2026-12-01 (Demo mode); the ones below are from M2 and still show the older layout.
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/overview.png" alt="Village Overview with real counts of Upazilas, Unions, Wards and Offices"><br><sub>Village Overview (M2)</sub></td>
+    <td width="50%"></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/setup-wizard.png" alt="First-run setup wizard, step 1 of 6"><br><sub>First-run setup wizard</sub></td>
     <td width="50%"><img src="docs/screenshots/upazila-management.png" alt="Upazila Management with six Upazila cards and their counts"><br><sub>Upazila Management</sub></td>
@@ -157,22 +199,24 @@ flowchart LR
         Guard["Local-only middleware<br/>Host allowlist, same-origin writes, security headers"]
         API["FastAPI /api (uvicorn, 1 worker)<br/>session required unless allowlisted"]
         Static["Built frontend<br/>frontend/dist + SPA fallback"]
-        Scheduler["APScheduler<br/>planned"]
+        Worker["Task worker + APScheduler<br/>schedules only create tasks"]
     end
 
     DB[("SQLite, WAL mode<br/>data/village.db")]
     Env["data/.env<br/>secrets, chmod 600"]
+    Ollama["Ollama (optional)<br/>127.0.0.1:11434"]
 
-    Browser -->|"HTTP + session cookie"| Guard
+    Browser -->|"HTTP + session cookie, SSE"| Guard
     Guard --> API
     Guard --> Static
     API -->|"SQLAlchemy 2, Alembic migrations"| DB
     Env -.->|"settings"| API
-    Scheduler -.-> DB
+    Worker --> DB
+    API -.->|"chat brain, opt-in"| Ollama
     CLI -->|"controls"| Process
 
-    classDef planned stroke-dasharray: 5 5
-    class Scheduler planned
+    classDef optional stroke-dasharray: 5 5
+    class Ollama optional
 ```
 
 Key design decisions:
@@ -186,8 +230,8 @@ Key design decisions:
 - **Default-deny API.** Every `/api` route needs a session unless it is on a four-entry public
   allowlist. A test enumerates all routes, so a new unprotected route fails the build.
 - **Secrets only in `data/.env`.** API keys never go into the database, the logs or an API response.
-- **Works with no API key.** The app is fully usable without any AI credentials; the Demo
-  provider answers agent tasks without a key or a network call.
+- **Works with no AI.** The app is fully usable without Ollama or any API key; Demo answers the
+  chat and agent tasks without a key or a network call. The optional AI brain runs on this PC.
 
 ## Tech stack
 
@@ -231,6 +275,21 @@ something is missing, `./village doctor` says what and prints the exact command 
 
 Port already taken? `VILLAGE_PORT=8010 ./village start`.
 
+### Optional: a local AI brain with Ollama
+
+Without this the chat runs in Demo mode, which needs nothing.
+
+1. Install Ollama from <https://ollama.com/download> (Linux: their install script; it asks for
+   your password, the village never does).
+2. Get the small default model: `ollama pull qwen2.5:1.5b` (about 1 GB; fits on an 8 GB PC next
+   to Chrome).
+3. In the village: **Control Room → Settings → AI brain** → **Test connection** → choose
+   **Ollama (local)**.
+4. Ask the chat an open question; the answer carries the badge **Ollama · qwen2.5:1.5b (local)**.
+
+If Ollama is stopped later, the chat says so and answers in Demo mode; `./village doctor` shows a
+WARN line. Choose **Demo** in the same place to go back.
+
 ## Install it as an app (desktop and Android)
 
 The Village is an installable Progressive Web App: in Chrome on Ubuntu choose **⋮ → "Install AI
@@ -257,6 +316,8 @@ Step-by-step guide: **[docs/MOBILE.md](docs/MOBILE.md)**.
   SQLite, so a restart does not reset it.
 - **The service worker never caches `/api`**: only the built app shell is cached; no village data
   and no session is stored for offline use.
+- **The AI brain is local**: Ollama is only ever called at `127.0.0.1:11434`, with no proxy; it
+  gets read-only facts and cannot run tools or change anything.
 - **Keys stay out of the database and logs**: an API key is written only to `data/.env`
   (mode 600) and is never returned by the API.
 - **No agent shell access, by design**: the tool registry has no shell, terminal, free filesystem
@@ -275,8 +336,8 @@ cd frontend && npm test              # frontend (Vitest, runs once)
 cd frontend && npm run build         # type-check + production build
 ```
 
-Current results (M5 + live updates): **pytest 437 passed, 1 skipped** (the skipped test needs
-`shellcheck`) and **Vitest 205 passed**. Tests never touch the real database or
+Current results (2026-12-01, after DEV-ROUTE-01): **pytest 569 passed, 1 skipped** (the skipped
+test needs `shellcheck`) and **Vitest 264 passed**. Tests never touch the real database or
 `data/.env`. The GitHub Actions workflow in [`ci.yml`](.github/workflows/ci.yml) runs both suites
 and the build on every push and pull request.
 
@@ -287,29 +348,32 @@ ai-agent-village/
 ├── village              # Bash CLI: setup, start, stop, restart, status, logs, doctor
 ├── backend/
 │   ├── app/             # FastAPI app: main, config, db, models, security, api/ routers,
-│   │                    #   tools/ (registry), approvals, audit, memory, scheduler, task_runner
-│   ├── alembic/         # hand-written migrations (0001–0009)
+│   │                    #   tools/ (registry), approvals, audit, memory, scheduler, task_runner,
+│   │                    #   central_manager, chat, ai/ (chat brain: Demo, Ollama, persona, facts)
+│   ├── alembic/         # hand-written migrations (0001–0012)
 │   └── tests/           # pytest; every test gets a temp DB and a temp .env
 ├── frontend/
 │   └── src/             # React app: pages/, components/, typed API client, tests
 ├── docs/
 │   ├── SPEC.md          # feature specification
+│   ├── ASSISTANT.md     # Spec v2 (chat-first); wins over SPEC.md where they differ
 │   ├── DECISIONS.md     # the fixed decisions and the choices made while building
 │   ├── MOBILE.md        # install as an app on desktop and Android (Tailscale)
 │   └── screenshots/
 ├── data/                # village.db and .env (git-ignored)
 ├── logs/  run/          # log file and PID file (git-ignored)
 ├── CLAUDE.md            # project rules for the AI coding assistant
+├── CHANGELOG.md         # one line per piece of work, with its commit
 └── PROGRESS.md          # honest status log, updated every session
 ```
 
 ## Roadmap
 
-The village is becoming **chat-first** ([`docs/ASSISTANT.md`](docs/ASSISTANT.md)): a simple chat
-as the home page, with today's pages one click away in a "Control Room". The planned order is
-M6 Chat Home, M7 AI Brain, M8 Voice, M9 Suggestions, M10 Documents, M11 Commerce, M12 Operations
-and M13 Messenger. None of M6–M9 or M11–M13 is built yet; of M10, only document upload, storage
-and text extraction exist. Which AI provider will be the main one is not decided yet.
+The village is **chat-first** ([`docs/ASSISTANT.md`](docs/ASSISTANT.md)). The order is M6 Chat
+Home (built), M7 AI Brain (Ollama built; Claude API later), M8 Voice, M9 Suggestions, M10
+Documents, M11 Commerce, M12 Operations and M13 Messenger. Of M10, only document upload, storage
+and text extraction exist; M8, M9 and M11–M13 are not started. Next up: due dates, "mark done"
+and a reminder notification for tasks.
 
 ## How it was built
 
