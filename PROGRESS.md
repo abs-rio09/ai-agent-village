@@ -1831,7 +1831,15 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   task is created**. Task Center / worker: AI pick among the tied, else held as a general task
   whose output names the tie. `classify` itself still returns the first in order (kept for the
   existing test), but nothing routes by it on a tie. pytest 633 passed + 1 skipped, Vitest 277,
-  build OK.
+  build OK. Commit `856b358`, CI run **46500446056**: all 3 jobs green.
+- **DEV-QA-01 — accuracy pass.** 15 fixed prompts on a scratch server with **real qwen2.5:1.5b**
+  → `docs/QA-chat.md` (prompt, answer, correct, seconds). Final run: **15/15 correct** (9 by
+  rules, 6 by the model; model answers 0.6–2.4 s). **Bug found + fixed:** "Which reminders are due
+  tomorrow?" — the model listed a reminder due *today*, and stayed wrong even after the facts said
+  "due today (…)"/"due tomorrow (…)". Now "what is due today/tomorrow / anything overdue?" is
+  answered **by rule from the database** (Overdue/Today/Tomorrow/Later); the facts keep the day
+  words. Not fixed (owner's call): "What tasks are open?" sometimes gets only a count from the
+  model. pytest 642 passed + 1 skipped, Vitest 277, build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01
@@ -1846,6 +1854,10 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
    so "write the monthly shop report" ties (report 1 = shop 1). Since DEV-ROUTE-02 a tie is no
    longer sent to Study by list order: the AI picks among the tied (Ollama on) or the owner is
    asked. Still open: should `report` stay a Study keyword at all?
+
+4. **"What tasks are open?" by rule?** (DEV-QA-01) qwen2.5:1.5b sometimes answers only "There are 3
+   open tasks" without the list. A rule answer would be exact and instant (like `status` and the new
+   "what is due today?"), but the model would no longer phrase it. Kept as a model answer for now.
 
 Answered (kept as a record; details in `docs/DECISIONS.md`):
 - D-AI-01 → revised 2026-11-30: **Ollama** local brain (the M7-A cloud brain removed).

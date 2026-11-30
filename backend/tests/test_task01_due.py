@@ -168,3 +168,17 @@ def test_facts_show_the_due_time(api: TestClient) -> None:  # noqa: F811
         text = village_facts(db)
     line = next(line for line in text.splitlines() if line.startswith(f"- #{task_id} "))
     assert line.endswith(":00") and ", due " in line and " 09:00" in line
+
+
+def test_due_words_say_today_tomorrow_or_overdue() -> None:
+    """DEV-QA-01: qwen2.5:1.5b called a reminder due today "tomorrow"; the facts now say it."""
+    from app.ai.context import due_words
+
+    now = NOW  # Tue 01 Dec 12:00 Dhaka
+    assert due_words(datetime(2026, 12, 1, 9, 0), now, DHAKA) == "due today (Tue 01 Dec) 15:00"
+    assert due_words(datetime(2026, 12, 2, 3, 0), now, DHAKA) == "due tomorrow (Wed 02 Dec) 09:00"
+    assert due_words(datetime(2026, 12, 4, 11, 0), now, DHAKA) == "due Fri 04 Dec 17:00"
+    assert due_words(datetime(2026, 12, 1, 5, 0), now, DHAKA) == "OVERDUE since Tue 01 Dec 11:00"
+    # local midnight decides the day, not UTC: 23:30 Dhaka today is 17:30 UTC
+    assert due_words(datetime(2026, 12, 1, 17, 30), now, DHAKA) == "due today (Tue 01 Dec) 23:30"
+    assert due_words(datetime(2026, 12, 1, 18, 30), now, DHAKA) == "due tomorrow (Wed 02 Dec) 00:30"

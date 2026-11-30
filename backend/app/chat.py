@@ -15,7 +15,7 @@ import difflib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -38,6 +38,14 @@ _HELP = re.compile(r"^\s*(help|\?|what can you do|commands|সাহায্য
 _GREETING = re.compile(r"^\s*(hi|hello|hey|salam|assalamu ?alaikum|good (morning|afternoon|evening)|হ্যালো|সালাম)\b", re.I)
 _STATUS = re.compile(r"\b(status|what'?s running|running tasks?|pending approvals?|approvals?|অবস্থা|স্ট্যাটাস)\b", re.I)
 
+# "What is due today / tomorrow?" (DEV-QA-01): answered from the database by rule, because the
+# small model mixed up today and tomorrow even with the day words in its facts.
+_DUE_QUESTION = re.compile(
+    r"\b(due|deadlines?|reminders?|overdue)\b.*\b(today|tonight|tomorrow|this week|overdue)\b"
+    r"|\b(what|which|anything)('?s| is| are)? (is |are )?(due|overdue)\b",
+    re.I,
+)
+
 # Task statuses that are "open" — not finished yet.
 _OPEN = ("QUEUED", "ASSIGNED", "RUNNING", "WAITING_APPROVAL")
 
@@ -56,6 +64,7 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
             "**Village Assistant — Ollama (local).** Open questions are answered by a small AI model "
             "that runs on this PC; nothing is sent to the internet. It can be slow and it can be wrong.\n\n"
             "- `status` — open tasks and pending approvals, counted from the village database.\n"
+            "- “what is due today?” / “… tomorrow?” — due reminders and tasks, from the village database.\n"
             "- `help` — this list.\n"
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
             "work: it becomes a real Task.\n"
@@ -67,6 +76,7 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
         "**Village Assistant — Demo mode.** I am a set of fixed rules, not an AI model: I can only "
         "do what is listed here.\n\n"
         "- `status` — open tasks and pending approvals, counted from the village database.\n"
+        "- “what is due today?” / “… tomorrow?” — due reminders and tasks, from the village database.\n"
         "- `help` — this list.\n"
         "- *remind me to … tomorrow at 9am* (or “in 2 hours”) — a reminder that alerts you at that time.\n\n"
         "Open questions get no real answer in Demo mode. A real AI brain comes in M7."
@@ -94,11 +104,50 @@ def status_text(db: Session) -> str:
     return "\n".join(lines)
 
 
+def due_text(db: Session, text: str) -> str:
+    """Open tasks with a due time, grouped by day in the village timezone, from the database."""
+    tz = village_timezone(db)
+    now = utcnow()
+    today = now.replace(tzinfo=UTC).astimezone(tz).date()
+    rows = db.execute(
+        select(Task.id, Task.title, Task.due_at)
+        .where(Task.status.in_(_OPEN), Task.due_at.is_not(None), Task.kind != "health_check")
+        .order_by(Task.due_at, Task.id)
+    ).all()
+    lowered = text.lower()
+    wanted = {"today": 0, "tonight": 0, "tomorrow": 1}
+    asked = [days for word, days in wanted.items() if word in lowered]
+    groups: dict[str, list[str]] = {"Overdue": [], "Today": [], "Tomorrow": [], "Later": []}
+    for task_id, title, due_at in rows:
+        local = due_at.replace(tzinfo=UTC).astimezone(tz)
+        days = (local.date() - today).days
+        line = f"- #{task_id} {title} — {local:%a %d %b, %H:%M}"
+        if due_at <= now:
+            groups["Overdue"].append(line)
+        elif days == 0:
+            groups["Today"].append(line)
+        elif days == 1:
+            groups["Tomorrow"].append(line)
+        else:
+            groups["Later"].append(line)
+    shown = ["Overdue", "Today"] if asked == [0] else ["Tomorrow"] if asked == [1] else list(groups)
+    lines = [f"**Due dates** (open tasks, read from the village database just now; times in {tz.key}):", ""]
+    for name in shown:
+        day = {"Today": f" ({today:%a %d %b})", "Tomorrow": f" ({today + timedelta(days=1):%a %d %b})"}.get(name, "")
+        if lines[-1] != "":
+            lines.append("")  # a blank line: else Markdown joins the header to the list above
+        lines.append(f"**{name}{day}:**")
+        lines += groups[name] or ["- nothing"]
+    return "\n".join(lines)
+
+
 def rule_answer(db: Session, text: str, brain: str = DEMO_PROVIDER) -> Answer | None:
-    """help and status: answered from rules and the database in every mode (provider "demo"; the
-    caller marks it "rules" when an AI brain is on)."""
+    """help, status and "what is due today / tomorrow": answered from rules and the database in
+    every mode (provider "demo"; the caller marks it "rules" when an AI brain is on)."""
     if _HELP.search(text):
         return Answer(help_text(brain))
+    if _DUE_QUESTION.search(text):
+        return Answer(due_text(db, text))
     if _STATUS.search(text):
         return Answer(status_text(db))
     return None

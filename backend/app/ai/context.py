@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC as _UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -77,7 +78,7 @@ class _Section:
         return "\n".join([f"{self.title} ({self.total}):", *self.lines, *tail])
 
 
-def _tasks(db: Session) -> _Section:
+def _tasks(db: Session, now: datetime) -> _Section:
     tz = village_timezone(db)
     where = (Task.status.in_(OPEN_STATUSES), Task.kind != "health_check")
     total = db.execute(select(func.count()).select_from(Task).where(*where)).scalar_one()
@@ -92,10 +93,23 @@ def _tasks(db: Session) -> _Section:
         f"- #{task_id} {_cut(title, TITLE_CHARS)} — "
         + (HELD_WORDS[kind] if kind in HELD_WORDS else STATUS_WORDS.get(status, status.lower()))
         + f", agent: {_cut(agent, NAME_CHARS) if agent else 'not assigned yet'}, priority {priority}"
-        + (f", due {due_at.replace(tzinfo=_UTC).astimezone(tz):%a %d %b %H:%M}" if due_at is not None else "")
+        + (f", {due_words(due_at, now, tz)}" if due_at is not None else "")
         for task_id, title, status, priority, kind, agent, due_at in rows
     ]
     return _Section("Open tasks", lines, total)
+
+
+def due_words(due_at: datetime, now: datetime, tz: ZoneInfo) -> str:
+    """"due today (Tue 01 Dec) 15:00", "due tomorrow (Wed 02 Dec) 09:00", "OVERDUE since …" — the
+    day word is worked out here because a small model gets "today/tomorrow" wrong (DEV-QA-01)."""
+    local_due = due_at.replace(tzinfo=_UTC).astimezone(tz)
+    today = now.replace(tzinfo=_UTC).astimezone(tz).date()
+    stamp = f"{local_due:%a %d %b} {local_due:%H:%M}"
+    if due_at <= now:
+        return f"OVERDUE since {stamp}"
+    days = (local_due.date() - today).days
+    word = {0: "today", 1: "tomorrow"}.get(days)
+    return f"due {word} ({local_due:%a %d %b}) {local_due:%H:%M}" if word else f"due {stamp}"
 
 
 def _agents(db: Session) -> _Section:
@@ -144,7 +158,7 @@ def village_facts(db: Session, now: datetime | None = None, budget: int = BUDGET
         f"Village facts (read from the village database just now, {now.replace(tzinfo=_UTC).astimezone(tz):%a %d %b %Y %H:%M} "
         f"{tz.key}; read-only):"
     )
-    sections = [_tasks(db), _agents(db), _schedules(db, now)]
+    sections = [_tasks(db, now), _agents(db), _schedules(db, now)]
     approvals = f"Pending approvals: {_pending_approvals(db)}."
     note = f"Due times are in {tz.key}; a task without “due” has no due date."
 
