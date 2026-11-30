@@ -11,7 +11,9 @@ PY="$VENV/bin/python"
 BACKEND="$ROOT/backend"
 FRONTEND="$ROOT/frontend"
 ENV_FILE="${VILLAGE_ENV_FILE:-$ROOT/data/.env}"
-PID_FILE="${VILLAGE_PID_FILE:-$ROOT/run/village.pid}"
+# The PID file is per instance (DEV-OPS-01): set_pid_file derives it from the database file and
+# the port once the settings are loaded, so a scratch server can never stop the live village.
+PID_FILE="${VILLAGE_PID_FILE:-}"
 
 # Defaults; replaced by load_config with the validated application settings.
 HOST="127.0.0.1"
@@ -68,6 +70,36 @@ load_config() {
       allowed_hosts) ALLOWED_HOSTS="$value" ;;
     esac
   done <<<"$out"
+  set_pid_file
+}
+
+# One PID file per instance, named after the database file + port. The default instance
+# (data/village.db on port 8000) keeps the historical run/village.pid; any other instance gets
+# run/village-<port>-<hash of the database path>.pid. VILLAGE_PID_FILE still overrides it.
+set_pid_file() {
+  local key
+  if [[ -n "${VILLAGE_PID_FILE:-}" ]]; then
+    PID_FILE="$VILLAGE_PID_FILE"
+  elif [[ "$DB_FILE" == "$ROOT/data/village.db" && "$PORT" == "8000" ]]; then
+    PID_FILE="$ROOT/run/village.pid"
+  else
+    key="$(printf '%s|%s' "$DB_FILE" "$PORT" | sha256sum | cut -c1-12)"
+    PID_FILE="$ROOT/run/village-$PORT-$key.pid"
+  fi
+}
+
+# Commands that act on a running instance must know WHICH instance: without valid settings
+# there is no safe PID file to read, so they refuse instead of guessing (a guess could hit
+# the live village).
+require_instance() {
+  if load_config 2>/dev/null; then
+    return 0
+  fi
+  if [[ -n "${VILLAGE_PID_FILE:-}" ]]; then
+    PID_FILE="$VILLAGE_PID_FILE"
+    return 0
+  fi
+  die "The configuration is missing or invalid, so this instance's PID file is unknown. Run: ./village setup (or set VILLAGE_PID_FILE)"
 }
 
 log_file() { printf '%s/village.log' "$LOG_DIR"; }
@@ -255,13 +287,12 @@ cmd_setup() {
 
 cmd_start() {
   local pid log i health current head
-  load_config 2>/dev/null || true
+  [[ -x "$PY" ]] || die "The Village is not set up yet. Run: ./village setup"
+  load_config || die "The configuration is missing or invalid. Run: ./village setup"
   if pid="$(running_pid)"; then
     info "Village is already running (PID $pid) at $(base_url)"
     exit 1
   fi
-  [[ -x "$PY" ]] || die "The Village is not set up yet. Run: ./village setup"
-  load_config || die "The configuration is missing or invalid. Run: ./village setup"
   rm -f "$PID_FILE" # stale
   # Never start new code on an old database: pages would fail in confusing ways.
   local state
@@ -272,7 +303,7 @@ cmd_start() {
   fi
   port_free || die "Port $PORT on $HOST is in use by another program. Free it, or set VILLAGE_PORT in $ENV_FILE."
 
-  mkdir -p "$LOG_DIR" "$ROOT/run"
+  mkdir -p "$LOG_DIR" "$(dirname "$PID_FILE")"
   log="$(log_file)"
   (
     cd "$BACKEND"
@@ -318,6 +349,7 @@ cmd_start() {
 
 cmd_stop() {
   local pid i
+  require_instance
   pid="$(read_pid)"
   if [[ -z "$pid" ]]; then
     rm -f "$PID_FILE"
@@ -352,7 +384,7 @@ cmd_restart() {
 
 cmd_status() {
   local pid uptime health rc
-  load_config 2>/dev/null || true
+  require_instance
   if ! pid="$(running_pid)"; then
     if [[ -f "$PID_FILE" ]]; then
       rm -f "$PID_FILE"
@@ -360,6 +392,7 @@ cmd_status() {
     else
       info "Village: stopped"
     fi
+    info "  PID file: $PID_FILE"
     return 3
   fi
   uptime="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')"
@@ -375,6 +408,7 @@ cmd_status() {
     *) info "  Health: NOT RESPONDING on $(base_url)/api/health" ;;
   esac
   info "  Logs:   $(log_file)"
+  info "  PID file: $PID_FILE"
 }
 
 cmd_logs() {

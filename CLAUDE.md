@@ -37,7 +37,7 @@ backend/alembic/        env.py uses app settings + Base.metadata; versions/ hand
 backend/tests/          pytest; conftest.py gives every test a temp DB + temp .env
 frontend/               Vite + React app; `npm run build` → frontend/dist (served by FastAPI)
 data/                   village.db (+ -wal/-shm) and .env — both git-ignored
-logs/ run/              village.log, village.pid — git-ignored
+logs/ run/              village.log, PID files (one per instance, DEV-OPS-01) — git-ignored
 docs/SPEC.md            feature specification
 docs/ASSISTANT.md       Spec v2 (chat-first); wins over SPEC.md where they differ
 docs/DECISIONS.md       the fixed decisions below, plus the choices made while building
@@ -71,7 +71,8 @@ Frontend dev loop: `./village start`, then `cd frontend && npm run dev` (http://
 ```
 setup     venv + pip install, data/.env (created once, never overwritten), alembic upgrade head,
           npm ci + npm run build. Safe to re-run.
-start     background uvicorn, PID in run/village.pid, log in logs/village.log, waits for /api/health
+start     background uvicorn, log in logs/village.log, waits for /api/health. PID file per instance:
+          run/village.pid for data/village.db on port 8000, else run/village-<port>-<hash>.pid
 stop      SIGTERM, 10 s grace, then SIGKILL; cleans stale PID files
 restart   stop + start
 status    running/stopped, PID, uptime, health (exit 3 when stopped)

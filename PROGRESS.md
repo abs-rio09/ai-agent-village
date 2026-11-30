@@ -1766,6 +1766,16 @@ Ollama runs on this PC; nothing leaves it. The village only talks to `http://127
    shows a WARN `ai:` line. Start Ollama again afterwards.
 8. To go back: choose **Demo** in Settings → AI brain.
 
+## Night log (DEV-NIGHT-02)
+Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order).
+
+- **DEV-OPS-01 — per-instance PID file.** `./village` derives the PID file from the database file
+  + port (`run/village.pid` stays for `data/village.db` on 8000, the live village; others get
+  `run/village-<port>-<hash>.pid`); `stop`/`status` refuse when the config is invalid instead of
+  guessing; `status` prints the PID file. New `tests/test_ops01_pidfile.py` starts two real
+  scratch instances on two ports and stops them independently. pytest 572 passed + 1 skipped,
+  Vitest 264 passed, build OK. Commit and CI: see the next line.
+
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01
   (see "Next").
@@ -1787,8 +1797,9 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
 - Bangla work verbs (D-OWN-04) and Strict / Discuss agent modes (D-OWN-05) → **planned for M9**.
 
 ## Broken & known issues
-- **`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
-  `VILLAGE_PORT` say.** With the live village running, `./village start` for a scratch database
+- ~~**`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
+  `VILLAGE_PORT` say.**~~ — fixed in DEV-OPS-01 (2026-12-01): one PID file per database file +
+  port. Old text kept as history: With the live village running, `./village start` for a scratch database
   answers "already running" (with the live PID) and `./village stop` stops the LIVE village. This
   happened on 2026-11-26 (see "Last session"). Not fixed (outside DEV-M6-A); until then, start
   scratch servers with `python -m app.main` and their own `VILLAGE_ENV_FILE`, not `./village`.
