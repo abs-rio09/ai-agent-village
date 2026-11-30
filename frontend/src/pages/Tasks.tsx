@@ -1,8 +1,8 @@
-import { ArrowLeft, Ban, Send, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Send, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { api, errorMessage, type AgentMessage, type Routing, type Task, type TaskDetail, type TaskPriority } from "../api";
+import { api, errorMessage, isHeldOpen, type AgentMessage, type Routing, type Task, type TaskDetail, type TaskPriority } from "../api";
 import { TaskStatusBadge, formatTime, isActiveStatus } from "../components/agents";
 import { RobotAvatar, robotRoleFor, type Activity } from "../components/robots";
 import { PageHeader, plural } from "../components/org";
@@ -84,7 +84,7 @@ function RoutingResult({ task }: { task: TaskDetail }) {
         <p className="text-sm text-mist-300">
           {task.kind === "reminder" ? "A personal reminder" : "A general task"}, kept by the{" "}
           <strong className="font-semibold text-mist-50">Central Manager</strong> — not routed to an agent. It stays open until you
-          cancel it.
+          mark it done or cancel it.
         </p>
       ) : task.kind === "daily_report" ? (
         <p className="text-sm text-mist-300">Created by the “Daily report” schedule. It is counted from the village&apos;s database, not written by an agent.</p>
@@ -127,21 +127,22 @@ interface DetailProps {
   task: TaskDetail;
   timezone?: string;
   onCancel: () => Promise<void>;
+  onDone: () => Promise<void>;
 }
 
-function TaskDetailPanel({ task, timezone, onCancel }: DetailProps) {
-  const [busy, setBusy] = useState(false);
+function TaskDetailPanel({ task, timezone, onCancel, onDone }: DetailProps) {
+  const [busy, setBusy] = useState<"cancel" | "done" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function cancel() {
-    setBusy(true);
+  async function act(which: "cancel" | "done") {
+    setBusy(which);
     setError(null);
     try {
-      await onCancel();
+      await (which === "cancel" ? onCancel() : onDone());
     } catch (cause) {
-      setError(errorMessage(cause, "The task could not be cancelled."));
+      setError(errorMessage(cause, which === "cancel" ? "The task could not be cancelled." : "The task could not be marked done."));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -155,8 +156,13 @@ function TaskDetailPanel({ task, timezone, onCancel }: DetailProps) {
         </div>
         <div className="flex items-center gap-2">
           <TaskStatusBadge status={task.status} />
+          {isHeldOpen(task) && (
+            <Button size="sm" busy={busy === "done"} disabled={busy !== null} icon={<CheckCircle2 size={14} aria-hidden="true" />} onClick={() => void act("done")}>
+              Mark done
+            </Button>
+          )}
           {isActiveStatus(task.status) && (
-            <Button variant="danger" size="sm" busy={busy} icon={<Ban size={14} aria-hidden="true" />} onClick={() => void cancel()}>
+            <Button variant="danger" size="sm" busy={busy === "cancel"} disabled={busy !== null} icon={<Ban size={14} aria-hidden="true" />} onClick={() => void act("cancel")}>
               Cancel task
             </Button>
           )}
@@ -170,6 +176,7 @@ function TaskDetailPanel({ task, timezone, onCancel }: DetailProps) {
           ["Created by", task.created_by_name],
           ["Assigned to", task.assigned_agent?.display_name ?? "not assigned yet"],
           ["Priority", task.priority],
+          ...(task.due_at ? [["Due", formatTime(task.due_at, timezone)]] : []),
           ["Created", formatTime(task.created_at, timezone)],
           ["Started", formatTime(task.started_at, timezone)],
           ["Completed", formatTime(task.completed_at, timezone)],
@@ -339,6 +346,13 @@ export default function Tasks({ timezone }: { timezone?: string }) {
             await reload(); // also after a 409: show what the task really is now
           }
         }}
+        onDone={async () => {
+          try {
+            await api.markTaskDone(detail.id);
+          } finally {
+            await reload();
+          }
+        }}
       />
     ) : (
       !error && <p className="text-sm text-mist-400">Loading task #{selectedId}…</p>
@@ -451,6 +465,9 @@ export default function Tasks({ timezone }: { timezone?: string }) {
                     <span className="rounded border border-lantern-500/50 px-1.5 font-mono text-[10px] uppercase tracking-wider text-lantern-200">
                       needs your approval
                     </span>
+                  )}
+                  {task.due_at && isActiveStatus(task.status) && (
+                    <span className="rounded border border-night-600 px-1.5 font-mono text-[10px] text-mist-200">due {formatTime(task.due_at, timezone)}</span>
                   )}
                   <span className="text-xs text-mist-400">{task.child_count > 0 ? `${task.child_count} delegated` : "not delegated"}</span>
                   <span className="font-mono text-[11px] text-mist-500">{formatTime(task.created_at, timezone)}</span>

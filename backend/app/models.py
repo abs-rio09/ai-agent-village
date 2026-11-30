@@ -287,6 +287,7 @@ class Task(Timestamps, Base):
         Index("ix_task_status", "status"),
         Index("ix_task_parent_task_id", "parent_task_id"),
         Index("ix_task_assigned_agent_id", "assigned_agent_id"),
+        Index("ix_task_due_at", "due_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -308,6 +309,8 @@ class Task(Timestamps, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the task is due (naive UTC; DEV-TASK-01). Set from "remind me … tomorrow at 9am".
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class AgentMessage(Base):

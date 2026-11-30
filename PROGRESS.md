@@ -1774,7 +1774,16 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   `run/village-<port>-<hash>.pid`); `stop`/`status` refuse when the config is invalid instead of
   guessing; `status` prints the PID file. New `tests/test_ops01_pidfile.py` starts two real
   scratch instances on two ports and stops them independently. pytest 572 passed + 1 skipped,
-  Vitest 264 passed, build OK. Commit and CI: see the next line.
+  Vitest 264 passed, build OK. Commit `8119959`, CI run **46491945132**: all 3 jobs green.
+- **DEV-TASK-01 — due dates + mark done.** Migration **0013** (`task.due_at`, nullable, indexed,
+  `op.add_column`). `app/due.py` parses "tomorrow at 9am / at 10am / in 2 hours / on Friday at
+  5pm / tonight at 8" in the village timezone (Asia/Dhaka); a day without a time, an hour without
+  am/pm ("at 7"), "later"/"next week" or a past time → the reply asks, **no task is created, nothing
+  guessed**. "next Friday" = the coming Friday. `POST /api/tasks/{id}/done` (reminder/general,
+  ASSIGNED only; via RUNNING so the transition table is unchanged) + "Mark done" button in the
+  Task Center; due time in the Task Center, the chat card and the brain's village facts.
+  pytest 606 passed + 1 skipped, Vitest 266 passed (one unrelated Vitest failure seen once while
+  pytest ran in parallel; 3 reruns green, not identified), build OK. Not checked in a browser.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01

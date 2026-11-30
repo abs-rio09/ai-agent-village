@@ -19,7 +19,7 @@ from tests.test_m3_tasks import detail, send
 from tests.test_m6_chat import answer_text, new_chat, say
 from tests.test_m7_ai import MODEL, FakeOllama, done_of, ndjson, turn_on, use
 
-NLP = "remind me to submit NLP lab report tomorrow"
+NLP = "remind me to submit NLP lab report tomorrow at 9am"  # a clear time (DEV-TASK-01)
 
 
 def tasks(api: TestClient) -> list[dict[str, Any]]:  # noqa: F811

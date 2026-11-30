@@ -15,11 +15,15 @@ import difflib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db import utcnow
+from app.due import describe as describe_due, parse_due
 from app.models import Agent, Approval, Task
+from app.scheduler import village_timezone
 
 DEMO_PROVIDER = "demo"
 # A reply made by fixed rules (help, status, work → Task, @mentions) while an AI brain is on: its
@@ -224,7 +228,7 @@ def _agent_path(db: Session, agent_id: int) -> str:
     return location_of(office, ward, union, upazila).path if office is not None else ""
 
 
-def _held_task(db: Session, manager: Agent, kind: str, title: str, description: str, text: str, username: str, conversation_id: int, output: str) -> Task:
+def _held_task(db: Session, manager: Agent, kind: str, title: str, description: str, text: str, username: str, conversation_id: int, output: str, due_at: datetime | None = None) -> Task:
     """A task the Central Manager keeps open itself (DEV-ROUTE-01): ASSIGNED, never run."""
     task = Task(
         title=title,
@@ -235,13 +239,14 @@ def _held_task(db: Session, manager: Agent, kind: str, title: str, description: 
         input={"request": text.strip(), "source": "chat", "conversation_id": conversation_id},
         status="ASSIGNED",
         output=output,
+        due_at=due_at,
     )
     db.add(task)
     db.commit()
     return task
 
 
-_STILL_OPEN = "It stays open — “what tasks are open?” lists it — until you cancel it in the Task Center."
+_STILL_OPEN = "It stays open — “what tasks are open?” lists it — until you mark it done or cancel it in the Task Center."
 
 
 def _request_task(db: Session, text: str, username: str, conversation_id: int) -> Answer:
@@ -256,12 +261,18 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
     title, description = _task_title(text)
     verb = _WORK.search(text)
     if verb is not None and verb.group(1).lower().startswith("remind"):
+        tz = village_timezone(db)
+        due = parse_due(text, utcnow(), tz)
+        if due.question is not None:  # a time word, but no clear time: ask, never guess (DEV-TASK-01)
+            return Answer(f"**NOT DONE** — no reminder was created yet.\n\n{due.question}")
+        when = f", due **{describe_due(due.due_at, tz)}**" if due.due_at is not None else ""
         task = _held_task(
             db, manager, manager_rules.REMINDER, title, description, text, username, conversation_id,
             output="Personal reminder, kept by the Central Manager (no routing needed).",
+            due_at=due.due_at,
         )
         return Answer(
-            f"Task **#{task.id}** was created: a **personal reminder**, kept by the **Central Manager** "
+            f"Task **#{task.id}** was created: a **personal reminder**{when}, kept by the **Central Manager** "
             f"(reminders need no Upazila or keyword).\n\n{_STILL_OPEN} "
             "Note: the village does not send you a message at a set time yet — the reminder is the open task.",
             agent_id=manager.id,

@@ -343,6 +343,15 @@ export interface Task {
   started_at: string | null;
   completed_at: string | null;
   error: string | null;
+  /** When it is due (DEV-TASK-01: "remind me … tomorrow at 9am"); null = no due date. */
+  due_at?: string | null;
+}
+
+/** Held tasks (kept by the Central Manager, never run): only these can be marked done by hand. */
+export const HELD_KINDS = ["reminder", "general"];
+
+export function isHeldOpen(task: Pick<Task, "kind" | "status">): boolean {
+  return HELD_KINDS.includes(task.kind ?? "") && task.status === "ASSIGNED";
 }
 
 /** What the Central Manager decided; stored with the delegation. */
@@ -997,6 +1006,7 @@ export const api = {
   createTask: (input: { title: string; description: string; priority: TaskPriority }) =>
     request<Task>("POST", "/api/tasks", input),
   cancelTask: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/cancel`),
+  markTaskDone: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/done`),
 
   // tools, approvals, audit log
   tools: () => request<CatalogItem[]>("GET", "/api/tools"),

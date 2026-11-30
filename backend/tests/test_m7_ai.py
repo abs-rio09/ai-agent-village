@@ -299,7 +299,7 @@ def test_rule_and_demo_exchanges_stay_out_of_the_model_history(api: TestClient, 
     turn_on(api)
     fake = use(monkeypatch, FakeOllama(lambda request: ndjson("A real answer.")))
     say(api, conversation["id"], "What is a cloud?")  # Ollama
-    say(api, conversation["id"], "remind me to submit NLP lab report tomorrow")  # rules → reminder task
+    say(api, conversation["id"], "remind me to submit NLP lab report tomorrow at 9am")  # rules → reminder task
     say(api, conversation["id"], "help")  # rules
     say(api, conversation["id"], "what tasks are open?")
     messages = fake.body()["messages"]
@@ -308,7 +308,7 @@ def test_rule_and_demo_exchanges_stay_out_of_the_model_history(api: TestClient, 
         {"role": "assistant", "content": "A real answer."},
         {"role": "user", "content": "what tasks are open?"},
     ]
-    assert "remind me to submit NLP lab report tomorrow — personal reminder, open" in messages[0]["content"]  # in the facts
+    assert "remind me to submit NLP lab report tomorrow at 9am — personal reminder, open" in messages[0]["content"]  # in the facts
 
 
 @pytest.mark.parametrize(

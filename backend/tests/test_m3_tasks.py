@@ -885,6 +885,7 @@ TASK_ROUTES = {
     ("GET", "/api/tasks"),
     ("GET", "/api/tasks/{task_id}"),
     ("POST", "/api/tasks/{task_id}/cancel"),
+    ("POST", "/api/tasks/{task_id}/done"),  # DEV-TASK-01
 }
 
 

@@ -83,7 +83,7 @@ describe("Task Center", () => {
     const panel = await screen.findByRole("region", { name: "Task 7" });
     const result = within(panel).getByRole("region", { name: "Routing result" });
     expect(result).toHaveTextContent(words);
-    expect(result).toHaveTextContent("It stays open until you cancel it.");
+    expect(result).toHaveTextContent("It stays open until you mark it done or cancel it.");
     expect(within(panel).queryByText("Waiting for the Central Manager to route this request…")).not.toBeInTheDocument();
   });
 
@@ -169,6 +169,44 @@ describe("Task Center", () => {
     await screen.findByRole("link", { name: /#1 help me prepare/ });
     act(() => MockEventSource.fail());
     expect(screen.getByTestId("live-state")).toHaveTextContent("reconnecting… checking every 30 s");
+  });
+
+  it("marks a held reminder done and shows its due time (DEV-TASK-01)", async () => {
+    const held: TaskDetail = {
+      ...makeTask({ id: 7, title: "remind me to call Rahim tomorrow at 9am", kind: "reminder", status: "ASSIGNED" }),
+      due_at: "2026-12-02T03:00:00Z",
+      children: [],
+      messages: [],
+    };
+    const done: TaskDetail = { ...held, status: "SUCCEEDED", completed_at: "2026-12-01T10:00:00Z", output: "Marked done by owner." };
+    const routes: Parameters<typeof mockFetch>[0] = {
+      [LIST]: { body: [held] },
+      "GET /api/tasks/7": { body: held },
+      "POST /api/tasks/7/done": () => {
+        routes[LIST] = { body: [done] };
+        routes["GET /api/tasks/7"] = { body: done };
+        return { body: done };
+      },
+    };
+    const { callsTo } = mockFetch(routes);
+    const user = renderTasks("/tasks?id=7");
+    const panel = await screen.findByRole("region", { name: "Task 7" });
+    expect(within(panel).getByText("Due")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /#7 remind me/ })).toHaveTextContent("due ");
+    await user.click(within(panel).getByRole("button", { name: "Mark done" }));
+    await waitFor(() => expect(within(panel).getAllByTestId("task-status")[0]).toHaveTextContent("SUCCEEDED"));
+    expect(callsTo("POST /api/tasks/7/done")).toHaveLength(1);
+    expect(within(panel).queryByRole("button", { name: "Mark done" })).not.toBeInTheDocument();
+  });
+
+  it("offers Mark done only for held tasks, never for an agent's task", async () => {
+    const running: TaskDetail = { ...makeTask({ id: 1, status: "RUNNING" }), children: [], messages: [] };
+    mockFetch({ [LIST]: { body: [running] }, "GET /api/tasks/1": { body: running } });
+    renderTasks("/tasks?id=1");
+    const panel = await screen.findByRole("region", { name: "Task 1" });
+    expect(within(panel).getByRole("button", { name: "Cancel task" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Mark done" })).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Due")).not.toBeInTheDocument();
   });
 
   it("cancels a running task", async () => {

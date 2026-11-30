@@ -1,7 +1,7 @@
 """Village facts for the chat brain (DEV-M7-C): a short, read-only block added to the system prompt.
 
 What goes in (and nothing else):
-    open tasks       max 10, newest first: #id, title, status, agent, priority (tasks have no due date)
+    open tasks       max 10, newest first: #id, title, status, agent, priority, due time (if any)
     approvals        the number of pending requests
     agents           max 15 that are not disabled: name, role (and "paused")
     schedules        the next 5 runs that are not paused: name, when, for which agent
@@ -76,10 +76,11 @@ class _Section:
 
 
 def _tasks(db: Session) -> _Section:
+    tz = village_timezone(db)
     where = (Task.status.in_(OPEN_STATUSES), Task.kind != "health_check")
     total = db.execute(select(func.count()).select_from(Task).where(*where)).scalar_one()
     rows = db.execute(
-        select(Task.id, Task.title, Task.status, Task.priority, Task.kind, Agent.display_name)
+        select(Task.id, Task.title, Task.status, Task.priority, Task.kind, Agent.display_name, Task.due_at)
         .outerjoin(Agent, Agent.id == Task.assigned_agent_id)
         .where(*where)
         .order_by(Task.id.desc())
@@ -89,7 +90,8 @@ def _tasks(db: Session) -> _Section:
         f"- #{task_id} {_cut(title, TITLE_CHARS)} — "
         + (HELD_WORDS[kind] if kind in HELD_WORDS else STATUS_WORDS.get(status, status.lower()))
         + f", agent: {_cut(agent, NAME_CHARS) if agent else 'not assigned yet'}, priority {priority}"
-        for task_id, title, status, priority, kind, agent in rows
+        + (f", due {due_at.replace(tzinfo=_UTC).astimezone(tz):%a %d %b %H:%M}" if due_at is not None else "")
+        for task_id, title, status, priority, kind, agent, due_at in rows
     ]
     return _Section("Open tasks", lines, total)
 
@@ -142,7 +144,7 @@ def village_facts(db: Session, now: datetime | None = None, budget: int = BUDGET
     )
     sections = [_tasks(db), _agents(db), _schedules(db, now)]
     approvals = f"Pending approvals: {_pending_approvals(db)}."
-    note = "Tasks have no due dates in this village."
+    note = f"Due times are in {tz.key}; a task without “due” has no due date."
 
     def render() -> str:
         return "\n".join([header, sections[0].render(), approvals, note, sections[1].render(), sections[2].render()])

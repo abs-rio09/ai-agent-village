@@ -36,7 +36,7 @@ def test_empty_village(migrated: Path) -> None:
     assert text.startswith("Village facts (read from the village database just now, Mon 30 Nov 2026 12:00 Asia/Dhaka; read-only):")
     assert "Open tasks: none." in text  # explicit, so the model can say "There are no open tasks."
     assert "Pending approvals: 0." in text
-    assert "Tasks have no due dates in this village." in text
+    assert "Due times are in Asia/Dhaka; a task without “due” has no due date." in text
     assert "Agents (1):\n- Central Manager — Village Manager" in text  # created by the migrations
     assert "Next scheduled runs (times in Asia/Dhaka): none." in text
 

@@ -1,4 +1,4 @@
-"""Task API: send a request to the Central Manager, follow it, cancel it.
+"""Task API: send a request to the Central Manager, follow it, cancel it, mark a held task done.
 
 Tasks are executed by the background worker (app/task_runner.py), never inside a request.
 """
@@ -17,7 +17,7 @@ from app import task_runner  # the module, not its names: task_runner imports th
 from app.db import as_utc, get_session
 from app.models import Agent, AgentMessage, AgentTemplate, Approval, Task
 from app.security import AuthContext, current_auth
-from app.task_status import ACTIVE, CANCELLED, QUEUED, TERMINAL
+from app.task_status import ACTIVE, ASSIGNED, CANCELLED, QUEUED, RUNNING, SUCCEEDED, TERMINAL
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -66,6 +66,7 @@ class TaskOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     error: str | None
+    due_at: datetime | None = None  # DEV-TASK-01: set by "remind me … tomorrow at 9am"
 
 
 class MessageOut(BaseModel):
@@ -152,6 +153,7 @@ def _tasks_out(db: Session, tasks: list[Task]) -> list[TaskOut]:
                 started_at=as_utc(task.started_at),
                 completed_at=as_utc(task.completed_at),
                 error=task.error,
+                due_at=as_utc(task.due_at),
             )
         )
     return result
@@ -284,5 +286,35 @@ def cancel_task(task_id: int, db: Session = Depends(get_session)) -> TaskDetail:
         )
     for agent_id in agent_ids:
         task_runner.settle_agent(db, agent_id)
+    db.commit()
+    return _detail(db, task)
+
+
+# Held tasks (reminders, general tasks) are kept by the Central Manager and never run, so nothing
+# but the Chairman can finish them (DEV-TASK-01).
+HELD_KINDS = ("reminder", "general")
+
+
+@router.post("/{task_id}/done", response_model=TaskDetail)
+def mark_done(task_id: int, auth: AuthContext = Depends(current_auth), db: Session = Depends(get_session)) -> TaskDetail:
+    """The Chairman marks a held task (reminder / general) done: ASSIGNED → SUCCEEDED. Other
+    tasks are finished by their agents, never by this button."""
+    task = _get_task(db, task_id)
+    if task.kind not in HELD_KINDS:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a reminder or a general task can be marked done by hand; an agent's task finishes when the agent does it.",
+        )
+    if task.status != ASSIGNED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This task is already {task.status}.")
+    note = f"Marked done by {auth.user.username}."
+    output = f"{task.output}\n{note}" if task.output else note
+    # Through RUNNING: the one transition table stays as it is (ASSIGNED never jumps to SUCCEEDED).
+    if not (task_runner.move_task(db, task, RUNNING) and task_runner.move_task(db, task, SUCCEEDED, output=output)):
+        db.rollback()
+        db.refresh(task)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This task changed ({task.status}); nothing was marked.")
+    db.commit()
+    task_runner.settle_agent(db, task.assigned_agent_id)
     db.commit()
     return _detail(db, task)
