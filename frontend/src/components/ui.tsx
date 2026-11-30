@@ -1,7 +1,7 @@
 import { LoaderCircle } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-import type { AiMode } from "../api";
+import type { AiMode, BrainChoice } from "../api";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -128,6 +128,28 @@ export function AiModeBadge({ mode }: { mode: AiMode }) {
     >
       <span className={cx("size-1.5 rounded-full", demo ? "bg-paddy-400" : "bg-lantern-400")} aria-hidden="true" />
       {aiModeLabel(mode)}
+    </span>
+  );
+}
+
+/**
+ * The header pill: which brain answers in chat now — "Demo" or "Ollama" (DEV-UI-02). Same source
+ * as the chip under the chat input (src/brain.ts); nothing is shown until it is known.
+ */
+export function BrainPill({ brain }: { brain: BrainChoice | null }) {
+  if (brain === null) return null;
+  const demo = brain === "demo";
+  return (
+    <span
+      data-testid="ai-mode-badge"
+      title={demo ? "Chat brain: Demo (fixed rules, no AI model). Change it in Settings → AI brain." : "Chat brain: Ollama, a local AI model on this PC. Change it in Settings → AI brain."}
+      className={cx(
+        "inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.12em]",
+        demo ? "border-paddy-500/40 bg-paddy-500/10 text-paddy-300" : "border-lantern-500/40 bg-lantern-500/10 text-lantern-200",
+      )}
+    >
+      <span className={cx("size-1.5 rounded-full", demo ? "bg-paddy-400" : "bg-lantern-400")} aria-hidden="true" />
+      {demo ? "Demo" : "Ollama"}
     </span>
   );
 }

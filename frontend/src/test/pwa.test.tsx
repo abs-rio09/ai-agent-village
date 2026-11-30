@@ -12,7 +12,7 @@ import { ConnectionIndicator, UpdateToast } from "../components/pwa";
 import { MOBILE_QUERY } from "../hooks";
 import { announceUpdate, resetPwaForTests, type BeforeInstallPromptEvent } from "../pwa";
 import { SessionProvider } from "../session";
-import { DONE_TASK, HEALTH, STATS, USER, VILLAGE, makeTask, mockFetch, ACTIVITY_ROUTE } from "./helpers";
+import { DONE_TASK, HEALTH, STATS, USER, VILLAGE, makeTask, mockFetch, ACTIVITY_ROUTE, AI_DEMO } from "./helpers";
 
 function renderApp(path: string) {
   render(
@@ -32,6 +32,7 @@ const AUTHED: Parameters<typeof mockFetch>[0] = {
   "GET /api/health": { body: HEALTH },
   "GET /api/stats/overview": { body: STATS },
   [ACTIVITY_ROUTE]: { body: [] },
+  "GET /api/ai/settings": { body: AI_DEMO },
 };
 
 /** Pretend the window is `width` px wide: only media queries that match that width are true. */
@@ -92,7 +93,7 @@ describe("mobile layout (390 px)", () => {
     expect(links).toHaveLength(24); // every page of the village (Chat + the SPEC's pages without Agent Chat + Audit Log + Schedules)
     for (const link of links) expect(link.className).toContain("min-h-11"); // 44 px touch targets
     expect(within(sheet).getByText("chairman")).toBeInTheDocument();
-    expect(within(sheet).getByTestId("ai-mode-badge")).toHaveTextContent("Demo");
+    expect(await within(sheet).findByTestId("ai-mode-badge")).toHaveTextContent("Demo");
 
     await user.click(within(sheet).getByRole("link", { name: /^Approvals/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -113,7 +114,7 @@ describe("mobile layout (390 px)", () => {
     expect(await screen.findByRole("navigation", { name: "Village pages" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("ai-mode-badge")).toBeInTheDocument();
+    expect(await screen.findByTestId("ai-mode-badge")).toBeInTheDocument();
   });
 
   it("uses the bottom bar at exactly 768 px and the desktop layout at 769 px", async () => {

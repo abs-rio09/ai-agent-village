@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { resetReachability } from "../api";
+import { resetBrain } from "../brain";
 import { resetLive } from "../live";
 import { MockEventSource } from "./helpers";
 
@@ -16,6 +18,8 @@ beforeEach(() => {
   MockEventSource.reset();
   vi.stubGlobal("EventSource", MockEventSource);
   resetLive();
+  resetBrain();
+  resetReachability();
 });
 
 afterEach(() => {

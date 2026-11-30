@@ -749,6 +749,38 @@ interface RequestOptions {
   skipUnauthorizedHandler?: boolean;
 }
 
+// ---- reachability (DEV-UI-02): after a network failure, the first answer from the server tells
+// listeners the connection is back, so pages can drop their "Cannot reach…" banners.
+let unreachable = false;
+const reachedListeners = new Set<() => void>();
+
+function markUnreachable(): void {
+  unreachable = true;
+}
+
+function markReached(): void {
+  if (!unreachable) return;
+  unreachable = false;
+  reachedListeners.forEach((listener) => listener());
+}
+
+/** Called once each time the server answers again after a "Cannot reach…" failure. */
+export function onServerReached(listener: () => void): () => void {
+  reachedListeners.add(listener);
+  return () => reachedListeners.delete(listener);
+}
+
+/** True for the error thrown when the server could not be reached at all. */
+export function isConnectionError(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.status === 0;
+}
+
+/** Tests. */
+export function resetReachability(): void {
+  unreachable = false;
+  reachedListeners.clear();
+}
+
 async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   let response: Response;
   try {
@@ -759,9 +791,11 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
+    markUnreachable();
     throw new ApiError(0, "Cannot reach the Village server. Is it running? (./village status)");
   }
 
+  markReached();
   let data: unknown = null;
   try {
     data = await response.json();
@@ -789,8 +823,10 @@ async function uploadDocument(input: DocumentUpload): Promise<DocumentEntry> {
   try {
     response = await fetch("/api/documents", { method: "POST", credentials: "include", headers: { Accept: "application/json" }, body: form });
   } catch {
+    markUnreachable();
     throw new ApiError(0, "Cannot reach the Village server. Is it running? (./village status)");
   }
+  markReached();
   let data: unknown = null;
   try {
     data = await response.json();
@@ -822,8 +858,10 @@ async function streamChat(conversationId: number, content: string, handlers: Cha
   } catch (cause) {
     if (signal?.aborted) return;
     void cause;
+    markUnreachable();
     throw new ApiError(0, "Cannot reach the Village server. Is it running? (./village status)");
   }
+  markReached();
   if (!response.ok) {
     let data: unknown = null;
     try {

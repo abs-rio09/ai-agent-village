@@ -21,6 +21,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built, then **replaced by M7-B** (Gemini removed). |
 | **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
 | **DEV-UI-01** — Claude-style chat home layout (frontend only) | Committed. Checked by the assistant in headless Chromium (1280 px, 390 px). **Owner look pending.** |
+| **DEV-UI-02** — stale offline banner + header brain pill (frontend only) | Committed. Vitest + headless check by the assistant. **Owner look pending.** |
 
 `origin/main` follows `main`: everything up to and including DEV-M7-B-FINISH is pushed (the
 commits and the CI run are under "Last session"). GitHub CI runs on every push.
@@ -1629,6 +1630,36 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   `ai:` line PASSes. The live village now runs the Rules-badge code.
 - Not checked in a browser: the Rules badge on the live page (Vitest + API only).
 
+## DEV-UI-02 — two chat UI fixes (2026-11-30, frontend only)
+1. **Stale "Cannot reach the Village server…" banner** (chat page). Cause: the chat list load set
+   the error but a later successful load never cleared it. Fix: `api.ts` remembers a network
+   failure and, on the first response after it, calls `onServerReached` listeners (`request`,
+   document upload and the chat stream all report). The chat page marks connection errors
+   (`isConnectionError`) and clears them on that signal, when the live stream is back to "live",
+   or when the chat list loads again. Other errors (e.g. a 500) stay until dealt with.
+   Only the chat page uses this; other pages keep their own error handling (not changed).
+2. **Header pill said "DEMO" while Ollama was the brain.** Cause: it showed `village.ai_mode` (the
+   wizard's setting), not the chat brain. Fix: new `src/brain.ts` store (loaded once from
+   `GET /api/ai/settings`); the pill (`BrainPill`, desktop header and phone "More" sheet) and the
+   chip under the chat input both read it; Settings → AI brain publishes every change, so the pill
+   follows at once. Shows nothing until the brain is known (no wrong "Demo" flash). The Overview
+   page's "AI mode" row and the wizard still show the wizard's `ai_mode` (not changed).
+   Limit: the brain choice is not on the live stream (app_meta has no topic; adding one is a
+   backend change), so **another tab or device** sees a change only after a reload.
+- Tests: Vitest **260 passed** (19 files). New: banner clears on the next successful call; on a
+  stream reconnect; a 500 error is not cleared; pill = Demo / Ollama from the chat brain even when
+  the wizard's `ai_mode` says the opposite (and the chip agrees); pill follows a change in
+  Settings. The two recovery tests were checked to FAIL with the fix switched off. Old tests that
+  expected "Ollama: not tested" in the pill now test the new pill. `npm run build` OK, no size
+  warning. pytest not run (no backend change).
+- Headless Chromium on the scratch server (port 8041, own DB; scratch variables set inline on the
+  one command, no `./village` command used): pill OLLAMA with the chip "Ollama · qwen2.5:1.5b";
+  choosing Ollama / Demo in Settings flipped the pill without a reload. The banner was not
+  checked in a browser (Vitest only). The live village was not touched; it serves the rebuilt
+  frontend (no restart needed).
+- Seen, not fixed (out of scope): `/settings#ai-brain` scrolls the AI brain section's top edge
+  under the sticky header (`scroll-mt-4` is smaller than the 64 px header).
+
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
 1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
@@ -1761,6 +1792,8 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+DEV-UI-02 (2026-11-30): stale offline banner + header brain pill — see "DEV-UI-02".
+Earlier the same day:
 DEV-UI-01 badge fix (2026-11-30): "Rules" badge — see that section (includes a ~1–2 min live
 outage caused by the assistant, fixed). Before it, in the same day:
 DEV-UI-01 (2026-11-30): Claude-style chat home layout, frontend only — see "DEV-UI-01" above.

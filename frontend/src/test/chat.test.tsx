@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatMessage, Conversation, TaskDetail } from "../api";
 import App from "../App";
+import { resetLive, useLiveStatus } from "../live";
 import { SIDEBAR_KEY, brainChipText, greeting } from "../pages/Chat";
 import { SessionProvider } from "../session";
 import { AI_DEMO, HEALTH, MockEventSource, STATS, USER, VILLAGE, makeApproval, makeTask, mockFetch, sseResponse } from "./helpers";
@@ -531,3 +532,84 @@ function cleanupAndRender() {
   cleanup();
   renderApp("/");
 }
+
+// ---------------------------------------------------------------- DEV-UI-02: stale "Cannot reach" banner
+
+describe("the \"Cannot reach the Village server\" banner (DEV-UI-02)", () => {
+  const OFFLINE = /Cannot reach the Village server/;
+
+  /** BASE + chats, all of them failing like a stopped server while `down` is true. */
+  function switchableServer() {
+    const state = { down: false };
+    const routes: Record<string, unknown> = { ...BASE, "GET /api/chat/conversations": { body: [] } };
+    const wrapped = Object.fromEntries(
+      Object.entries(routes).map(([key, value]) => [
+        key,
+        () => {
+          if (state.down) throw new TypeError("Failed to fetch");
+          return value;
+        },
+      ]),
+    );
+    return { state, fetched: mockFetch(wrapped as Parameters<typeof mockFetch>[0]) };
+  }
+
+  function LiveState() {
+    return <output data-testid="live-state">{useLiveStatus()}</output>;
+  }
+
+  it("goes away by itself on the next successful API call", async () => {
+    const { state } = switchableServer();
+    renderApp("/");
+    await screen.findByRole("textbox", { name: "Message" });
+
+    state.down = true;
+    act(() => MockEventSource.hint("chat")); // the chat list is asked again — and fails
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument();
+
+    state.down = false;
+    act(() => MockEventSource.hint("approvals")); // any other call (the status strip) succeeds
+    await waitFor(() => expect(screen.queryByText(OFFLINE)).not.toBeInTheDocument());
+  });
+
+  it("goes away when the live stream reconnects", async () => {
+    resetLive({ retryMs: [10] });
+    const { state } = switchableServer();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <SessionProvider>
+          <App />
+          <LiveState />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent("live"));
+
+    state.down = true;
+    act(() => MockEventSource.hint("chat"));
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument();
+
+    state.down = false;
+    act(() => MockEventSource.fail()); // the stream drops …
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent("reconnecting"));
+    await waitFor(() => expect(screen.getByTestId("live-state")).toHaveTextContent(/^live$/)); // … and comes back
+    await waitFor(() => expect(screen.queryByText(OFFLINE)).not.toBeInTheDocument());
+  });
+
+  it("other errors stay until they are dealt with", async () => {
+    let fail = false;
+    mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": () => (fail ? { status: 500, body: { detail: "the chat list broke" } } : { body: [] }),
+    });
+    renderApp("/");
+    await screen.findByRole("textbox", { name: "Message" });
+    fail = true;
+    act(() => MockEventSource.hint("chat"));
+    expect(await screen.findByText("the chat list broke")).toBeInTheDocument();
+    act(() => MockEventSource.hint("approvals")); // a successful call does not hide a real error
+    await waitFor(() => expect(screen.getByTestId("strip-approvals")).toHaveTextContent("0"));
+    expect(screen.getByText("the chat list broke")).toBeInTheDocument();
+  });
+});

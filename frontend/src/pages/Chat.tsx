@@ -6,7 +6,7 @@ import { ArrowUp, BrainCircuit, ListChecks, MessageSquarePlus, PanelLeft, PanelL
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { api, errorMessage, type BrainChoice, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
+import { api, errorMessage, isConnectionError, onServerReached, type BrainChoice, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
 import { Dialog } from "../components/Dialog";
 import Markdown from "../components/Markdown";
 import { ChatTaskCard } from "../components/ChatTaskCard";
@@ -14,6 +14,7 @@ import { Button, ErrorBanner, cx } from "../components/ui";
 import { useIsMobile } from "../hooks";
 import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
 import { useSession } from "../session";
+import { useActiveBrain } from "../brain";
 
 // ---------------------------------------------------------------- small pieces
 
@@ -308,7 +309,15 @@ export default function ChatPage() {
   const box = useRef<HTMLTextAreaElement>(null);
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // A load/send error. `offline`: the server could not be reached — cleared by itself as soon as
+  // the server answers again or the live stream reconnects (DEV-UI-02).
+  const [loadFailure, setLoadFailure] = useState<{ message: string; offline: boolean } | null>(null);
+  const loadError = loadFailure?.message ?? null;
+  const setLoadError = useCallback((cause: unknown) => {
+    setLoadFailure(cause === null ? null : { message: errorMessage(cause), offline: isConnectionError(cause) });
+  }, []);
+  const clearOffline = useCallback(() => setLoadFailure((now) => (now?.offline ? null : now)), []);
+  const live = useLiveStatus();
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   // What the last answer ended with, if not a normal "done": an error, or a Stop.
@@ -318,24 +327,16 @@ export default function ChatPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const streaming = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  // Which brain answers open questions (M7-A). Demo until the server says otherwise.
-  const [brain, setBrain] = useState<BrainChoice>("demo");
-  const [brainModel, setBrainModel] = useState<string | null>(null);
+  // Which brain answers open questions: the same store as the header pill (src/brain.ts).
+  // Demo until the server says otherwise.
+  const activeBrain = useActiveBrain();
+  const brain: BrainChoice = activeBrain?.brain ?? "demo";
+  const brainModel = activeBrain?.model ?? null;
 
+  useEffect(() => onServerReached(clearOffline), [clearOffline]);
   useEffect(() => {
-    let cancelled = false;
-    api
-      .aiSettings()
-      .then((settings) => {
-        if (cancelled) return;
-        setBrain(settings.brain);
-        setBrainModel(settings.ollama.model);
-      })
-      .catch(() => undefined); // the hint below just stays at Demo
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (live === "live") clearOffline();
+  }, [live, clearOffline]);
 
   const open = useCallback(
     (id: number | null) => {
@@ -348,10 +349,11 @@ export default function ChatPage() {
   const loadConversations = useCallback(async () => {
     try {
       setConversations(await api.conversations());
+      clearOffline();
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      setLoadError(cause);
     }
-  }, []);
+  }, [setLoadError, clearOffline]);
 
   const loadMessages = useCallback(async () => {
     if (activeId === null) {
@@ -363,9 +365,9 @@ export default function ChatPage() {
       setMessages(await api.chatMessages(activeId));
       setLoadError(null);
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      setLoadError(cause);
     }
-  }, [activeId]);
+  }, [activeId, setLoadError]);
 
   useEffect(() => setNotice(null), [activeId]);
   useLive(["chat"], loadConversations);
@@ -402,7 +404,7 @@ export default function ChatPage() {
         open(id);
       }
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      setLoadError(cause);
       return;
     }
     const controller = new AbortController();
@@ -437,7 +439,7 @@ export default function ChatPage() {
     try {
       setMessages(await api.chatMessages(id));
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      setLoadError(cause);
     }
     setPending(null);
     setBusy(false);
@@ -460,7 +462,7 @@ export default function ChatPage() {
       await api.renameConversation(conversation.id, title);
       await loadConversations();
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      setLoadError(cause);
     }
   }
 

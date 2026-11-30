@@ -7,8 +7,9 @@ import { usePendingApprovals } from "../approvalCount";
 import { useIsMobile } from "../hooks";
 import { NAV_GROUPS, findPage, isBuilt } from "../nav";
 import { useSession } from "../session";
+import { useActiveBrain } from "../brain";
 import { ConnectionIndicator } from "./pwa";
-import { AiModeBadge, VillageCrest, cx } from "./ui";
+import { BrainPill, VillageCrest, cx } from "./ui";
 
 /** The full page list. `touch` makes every row a 44 px touch target (the phone's "More" sheet). */
 function Sidebar({ onNavigate, touch = false, pending = 0 }: { onNavigate?: () => void; touch?: boolean; pending?: number }) {
@@ -139,7 +140,8 @@ function BottomNav({ moreOpen, onMore, pending }: { moreOpen: boolean; onMore: (
 }
 
 /** The full menu as a sheet that slides over the page from the bottom (phones only). */
-function MoreSheet({ user, village, onClose, pending }: { user: User; village: Village; onClose: () => void; pending: number }) {
+function MoreSheet({ user, onClose, pending }: { user: User; onClose: () => void; pending: number }) {
+  const brain = useActiveBrain()?.brain ?? null; // the header pill (DEV-UI-02)
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.focus();
@@ -173,7 +175,7 @@ function MoreSheet({ user, village, onClose, pending }: { user: User; village: V
           <p className="min-w-0 truncate text-xs text-mist-400">
             Signed in as <span className="text-mist-100">{user.username}</span>
           </p>
-          <AiModeBadge mode={village.ai_mode} />
+          <BrainPill brain={brain} />
         </div>
       </div>
     </div>
@@ -181,6 +183,7 @@ function MoreSheet({ user, village, onClose, pending }: { user: User; village: V
 }
 
 export default function AppShell({ user, village }: { user: User; village: Village }) {
+  const brain = useActiveBrain()?.brain ?? null; // the header pill (DEV-UI-02)
   const { logout } = useSession();
   const location = useLocation();
   const isMobile = useIsMobile();
@@ -213,7 +216,7 @@ export default function AppShell({ user, village }: { user: User; village: Villa
 
       {/* phones: bottom navigation; "More" opens the full menu as a sheet */}
       {isMobile && <BottomNav moreOpen={menuOpen} onMore={() => setMenuOpen((open) => !open)} pending={pending} />}
-      {isMobile && menuOpen && <MoreSheet user={user} village={village} onClose={() => setMenuOpen(false)} pending={pending} />}
+      {isMobile && menuOpen && <MoreSheet user={user} onClose={() => setMenuOpen(false)} pending={pending} />}
 
       {/* tablets and narrow desktop windows: drawer */}
       {!isMobile && menuOpen && (
@@ -262,7 +265,7 @@ export default function AppShell({ user, village }: { user: User; village: Villa
           </div>
 
           <ConnectionIndicator />
-          {!isMobile && <AiModeBadge mode={village.ai_mode} />}
+          {!isMobile && <BrainPill brain={brain} />}
 
           <div className="hidden text-right leading-tight sm:block">
             <p className="eyebrow !text-[10px]">Signed in</p>

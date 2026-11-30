@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice, type OllamaModels } from "../api";
+import { publishBrain } from "../brain";
 import { Button, ErrorBanner, cx } from "./ui";
 
 export default function AiBrain() {
@@ -26,7 +27,9 @@ export default function AiBrain() {
 
   const reload = useCallback(async () => {
     try {
-      setSettings(await api.aiSettings());
+      const loaded = await api.aiSettings();
+      setSettings(loaded);
+      publishBrain(loaded); // the header pill and the chat chip follow (DEV-UI-02)
       setLoadError(null);
     } catch (cause) {
       setLoadError(errorMessage(cause, "Could not load the AI brain settings."));
@@ -53,7 +56,9 @@ export default function AiBrain() {
     setBusy(what);
     setActionError(null);
     try {
-      setSettings(await action());
+      const changed = await action();
+      setSettings(changed);
+      publishBrain(changed);
     } catch (cause) {
       setActionError(errorMessage(cause));
     } finally {

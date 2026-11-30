@@ -7,7 +7,7 @@ import { api } from "../api";
 import App from "../App";
 import { ALL_PAGES, BUILT_MILESTONE, isBuilt } from "../nav";
 import { SessionProvider } from "../session";
-import { HEALTH, STATS, USER, VILLAGE, mockFetch, ACTIVITY_ROUTE } from "./helpers";
+import { AI_DEMO, HEALTH, STATS, USER, VILLAGE, mockFetch, ACTIVITY_ROUTE } from "./helpers";
 
 function renderApp(path: string) {
   render(
@@ -31,6 +31,7 @@ const AUTHED = {
   "GET /api/stats/overview": { body: STATS },
   [ACTIVITY_ROUTE]: { body: [] },
   "GET /api/chat/conversations": { body: [] },
+  "GET /api/ai/settings": { body: AI_DEMO },
 };
 
 const UNAUTHORIZED = { status: 401, body: { detail: "Not authenticated" } };
@@ -79,7 +80,7 @@ describe("app shell", () => {
     renderApp("/overview");
 
     expect(await screen.findByTestId("village-name")).toHaveTextContent("Shantipur");
-    expect(screen.getByTestId("ai-mode-badge")).toHaveTextContent("Demo");
+    expect(await screen.findByTestId("ai-mode-badge")).toHaveTextContent(/^Demo$/);
 
     const main = screen.getByRole("main");
     expect(await within(main).findByRole("heading", { level: 1, name: "Shantipur" })).toBeInTheDocument();
@@ -99,12 +100,36 @@ describe("app shell", () => {
   });
 
   it.each([
-    ["ollama", "Ollama: not tested"],
-    ["anthropic", "Anthropic: not tested"],
-  ] as const)("labels %s mode as not tested", async (mode, label) => {
-    mockFetch({ ...AUTHED, "GET /api/village": { body: { ...VILLAGE, ai_mode: mode } } });
-    renderApp("/overview");
-    expect(await screen.findByTestId("ai-mode-badge")).toHaveTextContent(label);
+    ["demo", "ollama", "Demo"],
+    ["ollama", "demo", "Ollama"],
+  ] as const)("the header pill shows the active chat brain (%s), not the wizard's ai_mode", async (brain, wizardMode, label) => {
+    // DEV-UI-02: same source as the chip under the chat input (GET /api/ai/settings)
+    mockFetch({ ...AUTHED, "GET /api/village": { body: { ...VILLAGE, ai_mode: wizardMode } }, "GET /api/ai/settings": { body: { ...AI_DEMO, brain } } });
+    renderApp("/");
+    const pill = await screen.findByTestId("ai-mode-badge");
+    expect(pill).toHaveTextContent(new RegExp(`^${label}$`));
+    await waitFor(() => expect(screen.getByTestId("brain-chip")).toHaveTextContent(new RegExp(`^${label}`))); // the chip agrees
+  });
+
+  it("the header pill follows a change made in Settings → AI brain at once", async () => {
+    let brain: "demo" | "ollama" = "demo";
+    mockFetch({
+      ...AUTHED,
+      "GET /api/ai/settings": () => ({ body: { ...AI_DEMO, brain } }),
+      "GET /api/auth/sessions": { body: [] },
+      "GET /api/ai/ollama-models": { body: { models: ["qwen2.5:1.5b"], error: null } },
+      "PUT /api/ai/brain": (init) => {
+        brain = JSON.parse(String(init?.body)).brain;
+        return { body: { ...AI_DEMO, brain } };
+      },
+    });
+    const user = renderApp("/settings");
+    expect(await screen.findByTestId("ai-mode-badge")).toHaveTextContent(/^Demo$/);
+    const section = await screen.findByRole("region", { name: "AI brain" });
+    await user.click(await within(section).findByRole("radio", { name: /^Ollama/ }));
+    await waitFor(() => expect(screen.getByTestId("ai-mode-badge")).toHaveTextContent(/^Ollama$/));
+    await user.click(within(section).getByRole("radio", { name: /^Demo/ }));
+    await waitFor(() => expect(screen.getByTestId("ai-mode-badge")).toHaveTextContent(/^Demo$/));
   });
 
   it("no longer marks the pages built in M2, M3 and M4 as coming later", async () => {
