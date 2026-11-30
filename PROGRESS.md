@@ -1743,6 +1743,8 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
 - Tests (no code changed): pytest **569 passed, 1 skipped** (shellcheck); Vitest **264 passed**
   (19 files); `npm run build` OK (no size warning); `bash -n village` OK. The build rewrote
   `frontend/dist` from the same code. Live village (PID 504139, port 8000) not touched.
+- Commit `aed2443`, pushed; CI run **46481912022**: all 3 jobs green (backend, Vitest + build on
+  Node 22, build on Node 20).
 
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
@@ -1882,7 +1884,7 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
 **DEV-WRAP-01 (2026-12-01), docs only** — README, new `CHANGELOG.md`, this file and
 `docs/DECISIONS.md` brought in line with the code; mentions of the old cloud brain removed outside the CHANGELOG
 history line (the superseded M7-A details stay in git history, `b87e27a`). No app code changed.
-Test, push and CI results for this session are under "DEV-WRAP-01" above.
+Commit `aed2443`, pushed; CI run **46481912022**: all 3 jobs green. Tests under "DEV-WRAP-01".
 
 Summary of the work day it wraps up (2026-11-29/30, one line each in `CHANGELOG.md`):
 - **DEV-PREP-01** health check + push; **DEV-CI-01** CI backend job fixed (green since).
