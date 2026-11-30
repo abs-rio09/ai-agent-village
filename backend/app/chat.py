@@ -294,10 +294,15 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
         keywords = ", ".join((routing.details or {}).get("matched_keywords", []))
         how = f"routed by keyword ({keywords})"
     else:
-        picked, note = manager_rules.ai_route(db, text)
+        tied = routing.tied
+        among = [upazila.id for upazila, _ in tied] if tied else None
+        picked, note = manager_rules.ai_route(db, text, among)
         if picked is not None:
             routing = picked
-            how = f"{(picked.details or {}).get('method', 'picked by AI')}, because no keyword matched"
+            because = f"the keywords matched {manager_rules.tie_text(tied)} equally" if tied else "no keyword matched"
+            how = f"{(picked.details or {}).get('method', 'picked by AI')}, because {because}"
+        elif tied:  # DEV-ROUTE-02: a tie is the owner's choice, never the list order
+            return _which_one(db, tied, "" if note == "Ollama is not the chat brain" else f" The AI could not choose either ({note}).")
         else:
             why = routing.reason or "No Upazila or agent was found for it."
             ai_note = "" if note == "Ollama is not the chat brain" else f" The AI could not pick an agent either ({note})."
@@ -332,6 +337,22 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
         "The card below shows its real status. I will not call it done before the task says so.",
         agent_id=agent.id,
         task_id=task.id,
+    )
+
+
+def _which_one(db: Session, tied: tuple, ai_note: str) -> Answer:
+    """A keyword tie without an AI pick: ask the owner which Upazila (DEV-ROUTE-02). No task."""
+    from app import central_manager as manager_rules  # here: it imports app.api, which imports this module
+
+    examples = []
+    for upazila, _matched in tied:
+        rows = manager_rules._active_agent_rows(db, [upazila.id])
+        if rows:
+            examples.append(f"`@{rows[0][0].display_name}` ({upazila.name})")
+    hint = f" — for example {' or '.join(examples)}" if examples else ""
+    return _not_done(
+        f"this matches {manager_rules.tie_text(tied)} equally, and I do not pick one by list order.{ai_note}",
+        f"which one? Send it again with @AgentName{hint}, or add words that name one of them.",
     )
 
 

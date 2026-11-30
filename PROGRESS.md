@@ -1823,6 +1823,15 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   client saw the first SSE token at the same moment the server logged it (5.46 vs 5.43 s): no
   buffering. Note: the facts header holds the current minute, so the cached prefix beyond the
   persona is reused only within the same minute. pytest 628 passed + 1 skipped, Vitest 277, build OK.
+  Commit `7856533`, CI run **46499471017**: all 3 jobs green.
+- **DEV-ROUTE-02 — keyword ties.** `classify` now also reports every Upazila sharing the top
+  score (`tied`); `route()` never acts on a tie. Chat: with Ollama on, the AI picks among the
+  **tied Upazilas' agents only** (an answer naming anyone else is refused); without Ollama, or if
+  the AI cannot choose, the reply is NOT DONE and asks which one, with `@Agent` examples — **no
+  task is created**. Task Center / worker: AI pick among the tied, else held as a general task
+  whose output names the tie. `classify` itself still returns the first in order (kept for the
+  existing test), but nothing routes by it on a tie. pytest 633 passed + 1 skipped, Vitest 277,
+  build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01
@@ -1834,8 +1843,9 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
 2. Ward names for the Business / Career / Research / Project / Personal templates (asked
    2026-11-17; not re-checked since).
 3. **"report" keyword: Study or Business?** Since DEV-ROUTE-01 Study has `report` / `lab report`,
-   so "write the monthly shop report" ties (report 1 = shop 1) and goes to Study, which comes
-   first; before, it went to Business. Keep, or let Business win such ties?
+   so "write the monthly shop report" ties (report 1 = shop 1). Since DEV-ROUTE-02 a tie is no
+   longer sent to Study by list order: the AI picks among the tied (Ollama on) or the owner is
+   asked. Still open: should `report` stay a Study keyword at all?
 
 Answered (kept as a record; details in `docs/DECISIONS.md`):
 - D-AI-01 → revised 2026-11-30: **Ollama** local brain (the M7-A cloud brain removed).

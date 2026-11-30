@@ -83,6 +83,10 @@ class Classification:
     upazila: UpazilaInfo | None
     matched: tuple[str, ...] = ()
     reason: str | None = None  # why nothing matched (only when upazila is None)
+    # DEV-ROUTE-02: every Upazila that shares the best score, with its matched keywords, when more
+    # than one does. `upazila` is then only the first in the village's order: route() does NOT use
+    # it — a tie is decided by the AI pick or by the owner, never silently by list order.
+    tied: tuple[tuple[UpazilaInfo, tuple[str, ...]], ...] = ()
 
 
 def upazila_keywords(upazila: UpazilaInfo) -> list[str]:
@@ -102,15 +106,19 @@ def classify(text: str, upazilas: Sequence[UpazilaInfo], topic_names: dict[str, 
     normalised = _normalise(text)
     best: tuple[int, int, int] | None = None
     winner: tuple[UpazilaInfo, list[str]] | None = None
+    scored: list[tuple[UpazilaInfo, list[str]]] = []
     for upazila in upazilas:
         matched = [keyword for keyword in upazila_keywords(upazila) if keyword_hit(keyword, normalised)]
         if not matched:
             continue
+        scored.append((upazila, matched))
         rank = (-len(matched), upazila.sort_order, upazila.id)
         if best is None or rank < best:
             best, winner = rank, (upazila, matched)
     if winner is not None:
-        return Classification(upazila=winner[0], matched=tuple(winner[1]))
+        top = [(upazila, tuple(matched)) for upazila, matched in scored if len(matched) == len(winner[1])]
+        top.sort(key=lambda item: (item[0].sort_order, item[0].id))
+        return Classification(upazila=winner[0], matched=tuple(winner[1]), tied=tuple(top) if len(top) > 1 else ())
 
     # Nothing in the village matched. Say whether the request at least looks like a known topic.
     topics = []
@@ -202,6 +210,13 @@ class Routing:
     row: Any | None = None  # the chosen agent (a row of agent_rows_query)
     details: dict[str, Any] | None = None  # stored with the delegation: Upazila, keywords, agent
     reason: str | None = None
+    tied: tuple[tuple[UpazilaInfo, tuple[str, ...]], ...] = ()  # DEV-ROUTE-02: a keyword tie, undecided
+
+
+def tie_text(tied: Sequence[tuple[UpazilaInfo, tuple[str, ...]]]) -> str:
+    """"'Study Upazila' (report) and 'Business Upazila' (shop)"."""
+    parts = [f"'{upazila.name}' ({', '.join(matched)})" for upazila, matched in tied]
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
 
 
 def route(db: Session, task: Task) -> Routing:
@@ -210,6 +225,14 @@ def route(db: Session, task: Task) -> Routing:
     found = classify(text, load_upazilas(db), topic_names)
     if found.upazila is None:
         return Routing(reason=found.reason)
+    if found.tied:  # DEV-ROUTE-02: never decided by list order
+        return Routing(
+            reason=(
+                f"The request matches {tie_text(found.tied)} equally, so the Central Manager did not pick one by "
+                "list order. Send it again with @AgentName, or with words that name one of them."
+            ),
+            tied=found.tied,
+        )
     upazila = found.upazila
     keywords = ", ".join(found.matched)
     in_upazila = agent_rows_query().where(Upazila.id == upazila.id, Agent.is_central_manager.is_(False))
@@ -254,12 +277,11 @@ AI_PICK_MAX_AGENTS = 30
 NO_PICK = "NONE"
 
 
-def _active_agent_rows(db: Session) -> list[Any]:
-    return list(
-        db.execute(
-            agent_rows_query().where(Agent.is_central_manager.is_(False), Agent.lifecycle == "active").order_by(Agent.id)
-        ).all()
-    )
+def _active_agent_rows(db: Session, upazila_ids: Sequence[int] | None = None) -> list[Any]:
+    query = agent_rows_query().where(Agent.is_central_manager.is_(False), Agent.lifecycle == "active")
+    if upazila_ids is not None:
+        query = query.where(Upazila.id.in_(list(upazila_ids)))
+    return list(db.execute(query.order_by(Agent.id)).all())
 
 
 def ai_pick_prompt(text: str, rows: Sequence[Any]) -> str:
@@ -286,9 +308,10 @@ def parse_ai_pick(answer: str, rows: Sequence[Any]) -> Any | None:
     return found[0] if len(found) == 1 else None
 
 
-def ai_route(db: Session, text: str) -> tuple[Routing | None, str]:
-    """Ask the Ollama chat brain to pick one agent. (routing, note): routing is None when Ollama is
-    not the brain, is not reachable, or did not answer one exact name; the note says why."""
+def ai_route(db: Session, text: str, upazila_ids: Sequence[int] | None = None) -> tuple[Routing | None, str]:
+    """Ask the Ollama chat brain to pick one agent — of the given Upazilas only, when a keyword tie
+    named them (DEV-ROUTE-02). (routing, note): routing is None when Ollama is not the brain, is not
+    reachable, or did not answer one exact name; the note says why."""
     import httpx  # here: only this path needs it
 
     from app.ai import brain, ollama
@@ -296,9 +319,9 @@ def ai_route(db: Session, text: str) -> tuple[Routing | None, str]:
     provider = brain.active(db)
     if provider is None:
         return None, "Ollama is not the chat brain"
-    rows = _active_agent_rows(db)
+    rows = _active_agent_rows(db, upazila_ids)
     if not rows:
-        return None, "there is no active agent to pick"
+        return None, "there is no active agent to pick" + (" in those Upazilas" if upazila_ids is not None else "")
     body = {
         "model": provider.model,
         "stream": False,

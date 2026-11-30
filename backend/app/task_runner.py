@@ -236,7 +236,9 @@ def _route(db: Session, task: Task) -> None:
         # An AI pick made in the chat first; then the keywords; then (Ollama only) a fresh AI pick.
         routing = manager_rules.stored_routing(db, task) or manager_rules.route(db, task)
         if routing.row is None:
-            picked, _note = manager_rules.ai_route(db, manager_rules.request_text(task))
+            # A keyword tie (DEV-ROUTE-02): the AI may pick only among the tied Upazilas.
+            among = [upazila.id for upazila, _ in routing.tied] if routing.tied else None
+            picked, _note = manager_rules.ai_route(db, manager_rules.request_text(task), among)
             routing = picked or routing
         if routing.row is None:
             # DEV-ROUTE-01: never FAILED just because nothing matched — the Central Manager keeps it.
