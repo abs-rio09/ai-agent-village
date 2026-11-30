@@ -198,6 +198,26 @@ describe("chat with the AI brain", () => {
     expect(screen.getAllByTestId("provider-badge").map((badge) => badge.textContent)).toEqual(["Rules", BADGE, "Demo"]);
   });
 
+  it("/settings#ai-brain scrolls the section to just below the sticky header, not under it", async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      mockFetch({ ...BASE, "GET /api/ai/settings": { body: AI_DEMO } });
+      renderApp("/settings#ai-brain");
+      const section = await screen.findByRole("region", { name: "AI brain" });
+      await waitFor(() => expect(scrolled).toContain(section));
+      expect(section).toHaveAttribute("id", "ai-brain");
+      // the header is min-h-16 (4rem) + the safe-area inset; the margin is 5rem + the same inset
+      expect(screen.getByRole("banner").className).toContain("min-h-16");
+      expect(section.className).toContain("scroll-mt-[calc(5rem+env(safe-area-inset-top))]");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("a streamed Ollama answer gets the model badge", async () => {
     let saved: ChatMessage[] = [];
     let stream: ReturnType<typeof sseResponse> | null = null;

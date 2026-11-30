@@ -55,7 +55,7 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
             "- `help` — this list.\n"
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
             "work: it becomes a real Task.\n\n"
-            "The model cannot see the village's agents, tasks or memories."
+            "The model can read your open tasks, agents and schedules (read-only)."
         )
     return (
         "**Village Assistant — Demo mode.** I am a set of fixed rules, not an AI model: I can only "

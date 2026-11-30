@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from app import chat
 from app.ai import brain
 from app.ai.ollama import HISTORY_MESSAGES
+from app.ai.context import village_facts
 from app.ai.persona import system_prompt
 from app.ai.providers import ChatProvider, ChatTurn, ProviderError, text_pieces
 from app.db import as_utc, get_session, get_session_factory, utcnow
@@ -380,7 +381,7 @@ def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthCon
     return Reply(
         chat.demo_answer(db, text),  # only shown if Ollama cannot answer
         live=live,
-        system=system_prompt(village.name if village else None),
+        system=system_prompt(village.name if village else None, facts=village_facts(db)),
         history=history_of(db, conversation.id),
     )
 

@@ -22,6 +22,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
 | **DEV-UI-01** — Claude-style chat home layout (frontend only) | Committed. Checked by the assistant in headless Chromium (1280 px, 390 px). **Owner look pending.** |
 | **DEV-UI-02** — stale offline banner + header brain pill (frontend only) | Committed. Vitest + headless check by the assistant. **Owner look pending.** |
+| **DEV-M7-C** — read-only village facts for the Ollama chat | Committed. Real Ollama check by the assistant on a scratch server. **Live village needs `./village restart` to use it** (not restarted by the assistant). |
 
 `origin/main` follows `main`: everything up to and including DEV-M7-B-FINISH is pushed (the
 commits and the CI run are under "Last session"). GitHub CI runs on every push.
@@ -37,7 +38,7 @@ replaced by this order. Nothing below is built unless it says so.
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
 | **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C pushed; owner tested chat in Demo mode (open questions need M7) |
-| **M7** | AI Brain: provider interface (Demo / Ollama local; Claude API later) — D-AI-01 revised | Part A (interface) + Part B (Ollama brain) built; owner check of Ollama pending. Memory/tasks context for the brain not started |
+| **M7** | AI Brain: provider interface (Demo / Ollama local; Claude API later) — D-AI-01 revised | Part A (interface), Part B (Ollama brain) and C (read-only village facts: tasks, approvals, agents, schedules) built. Memories / documents not given to the brain |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
 | **M10** | Documents (**moved from the old M6**) | Part A (upload, storage, text extraction) built as DEV-M6-A; search, notes, summaries, Document Manager, PDF reports not started |
@@ -1660,6 +1661,53 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
 - Seen, not fixed (out of scope): `/settings#ai-brain` scrolls the AI brain section's top edge
   under the sticky header (`scroll-mt-4` is smaller than the 64 px header).
 
+## DEV-M7-C — the chat brain reads village facts (read-only, 2026-11-30)
+- `app/ai/context.py` `village_facts(db)`: before each Ollama answer a "Village facts" block is
+  added to the system prompt (`answer_for` → `system_prompt(name, facts=…)`). Contents: open tasks
+  (max 10, newest first: #id, title, status, agent, priority; built-in health checks left out),
+  the pending approval count, agents that are not disabled (max 15: name, role, "paused"), the
+  next 5 runs of schedules that are not paused (village timezone). SELECTs only; it reads no
+  task input/output/description, approval arguments, agent instructions, memories, sessions or
+  `.env` values. Demo mode and rule replies (`help`, `status`, work) do not use it.
+- **Due dates: tasks have no due-date field** in this schema, so the block cannot list one; it
+  shows the priority instead and says "Tasks have no due dates in this village." (no data
+  invented; adding due dates would be a schema change).
+- Size: kept under 600 tokens by a cautious estimate (ASCII ≈ 4 chars/token, every other
+  character = 1 token, e.g. Bangla); names cut to 40–60 characters; if still too big, items are
+  dropped from the longest list and "… and N more" is shown. Real measurement: Ollama counted
+  **507 prompt tokens** for persona + facts + one question (the estimate said 517).
+- Persona: answer questions about tasks / agents / approvals / schedules ONLY from the facts; if
+  not there, say "I don't see that in the village." The old "you have NO access" rule is gone.
+- Help text (Ollama on): "The model can read your open tasks, agents and schedules (read-only)."
+- Scroll fix: the AI brain section's scroll margin is `5rem + safe-area inset` (the sticky header
+  is `min-h-16` + the same inset). Headless Chromium via the chat chip: desktop section top 196 px
+  vs header bottom 64 px; phone (390 px) 92 vs 64 — visible below the header at both sizes.
+- Tests: pytest **543 passed, 1 skipped** (shellcheck not installed): 9 new in
+  `tests/test_m7c_context.py` (empty village, contents and order, closed / health-check / disabled
+  left out, size cap with 40 Bangla tasks and 40 agents and with a tiny budget, the estimator,
+  no secrets — `.env` values, password, task input/output/description, agent instructions,
+  approval args — reading writes nothing, Ollama gets the facts and the rule, persona, help
+  text). Vitest **261 passed** (1 new: `#ai-brain` scrolls into view with the margin class).
+  `npm run build` OK, no size warning.
+- **Real check** (scratch server on port 8041, own DB; scratch variables set inline on the one
+  command, never exported; no `./village` command used; live village PID 257694 the same before
+  and after, health 200). Real `qwen2.5:1.5b`; the facts held 2 queued, unassigned tasks and 1
+  agent:
+  - "What tasks are open?" (9.7 s) → "There are two open tasks in the village: 1. #2 write the
+    monthly shop report — This task is queued and requires no specific agent 2. #1 help me
+    prepare for my physics exam — This task is also queued and also requires no specific agent.
+    Tasks have no due dates in this village." — correct facts; "requires no specific agent" is the
+    model's wording for "not assigned yet".
+  - "Which agents do I have?" (1.0 s) → "Central Manager (Village Manager)" — correct.
+  - "When is my dentist appointment?" (0.7 s) → "I don't know when your dentist appointment is."
+    — no invented fact, but **not the exact sentence** "I don't see that in the village." (a
+    1.5B model does not follow the wording reliably).
+- Not tested / limits: a village with many schedules on the real model; Bangla questions; long
+  chats — with 6 history messages of up to 512 tokens each, persona + facts + history can pass
+  num_ctx 2048, and how Ollama trims then (whether the system prompt is kept) was **not
+  checked**. The live village was **not restarted**: it serves the scroll fix (frontend rebuilt)
+  but its chat uses the facts only after `./village restart`.
+
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
 1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
@@ -1681,8 +1729,8 @@ Ollama runs on this PC; nothing leaves it. The village only talks to `http://127
 8. To go back: choose **Demo** in Settings → AI brain.
 
 ## In progress
-- Nothing half-done. M7-B is committed; waiting for the owner's Ollama check ("How to test
-  Ollama"). Next M7 step (memory / tasks / village context for the brain) not started.
+- Nothing half-done. DEV-M7-C is committed; the live village runs it after `./village restart`.
+  The brain does not see memories or documents (not asked for).
 
 ## Needs owner decision
 1. **Node 20 vs 22** (see "Broken & known issues"): raise the minimum to Node 22, or pin
@@ -1792,6 +1840,7 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+DEV-M7-C (2026-11-30): read-only village facts for the Ollama chat + scroll fix — see "DEV-M7-C".
 DEV-UI-02 (2026-11-30): stale offline banner + header brain pill — see "DEV-UI-02".
 Earlier the same day:
 DEV-UI-01 badge fix (2026-11-30): "Rules" badge — see that section (includes a ~1–2 min live

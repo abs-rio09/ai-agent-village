@@ -154,6 +154,12 @@ export function BrainPill({ brain }: { brain: BrainChoice | null }) {
   );
 }
 
+/**
+ * Scroll margin for a section that a link jumps to (#anchor): clears the sticky header
+ * (min-h-16 = 4rem plus the phone's safe-area inset) with 1rem to spare (DEV-M7-C).
+ */
+export const BELOW_STICKY_HEADER = "scroll-mt-[calc(5rem+env(safe-area-inset-top))]";
+
 export function FullScreenMessage({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="grid min-h-screen place-items-center p-6">

@@ -8,7 +8,7 @@ import { useLocation } from "react-router";
 
 import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice, type OllamaModels } from "../api";
 import { publishBrain } from "../brain";
-import { Button, ErrorBanner, cx } from "./ui";
+import { BELOW_STICKY_HEADER, Button, ErrorBanner, cx } from "./ui";
 
 export default function AiBrain() {
   // The chat's brain chip links here (/settings#ai-brain): bring the section into view.
@@ -84,7 +84,7 @@ export default function AiBrain() {
   const options = ollama ? Array.from(new Set([ollama.model, ...(models?.models ?? [])])).sort() : [];
   const notPulled = ollama && models && !models.error && !models.models.includes(ollama.model);
   return (
-    <section ref={section} id="ai-brain" className="panel scroll-mt-4 space-y-4 p-5" aria-label="AI brain">
+    <section ref={section} id="ai-brain" className={cx("panel space-y-4 p-5", BELOW_STICKY_HEADER)} aria-label="AI brain">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold text-mist-50">
           <BrainCircuit size={18} aria-hidden="true" className="text-river-300" />
