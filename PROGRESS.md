@@ -1,5 +1,19 @@
 # PROGRESS
 
+## Morning report (DEV-NIGHT-02, 2026-12-01/02)
+**All 8 tasks done, each committed, pushed and CI-green** (details: "Night log (DEV-NIGHT-02)"):
+OPS-01 per-instance PID file `8119959` (CI 46491945132) · TASK-01 due dates + Mark done `25e0d68` (46493444495) ·
+TASK-02 reminders at due time `cc83f31` (46495131094) · CHAT-01 long-chat fitting `5cc7289` (46496548668) ·
+UX-01 chips/thinking/card buttons `063c7ce` (46497346934) · PERF-01 warm-up, first word 5.4 s → 0.6 s `7856533`
+(46499471017) · ROUTE-02 ties never by list order `856b358` (46500446056) · QA-01 15/15 + due-date fix `cb19560` (46502581233).
+Tests now: pytest 642 passed + 1 skipped, Vitest 277, build OK. Migrations **0013, 0014** (task.due_at, reminded_at).
+Live village: restarted once at the end (setup → 0014), `./village doctor` **no failures**.
+**Please check in the browser:** (1) chat empty page: 4 chips, "thinking…" dots; (2) "remind me to stretch in 2
+minutes" → wait: toast with Done / Snooze 10 min, chat card "⏰ Reminder", and click "Desktop alerts" once for the
+browser notification — toast/notification were **never seen in a real browser** (Vitest only); (3) Task Center:
+Due row + Mark done; (4) "what is due today?".
+**Decisions needed:** "What tasks are open?" by rule? (new #4); `report` keyword (#3, reworded); Node 20/22; ward names.
+
 ## Status (corrected 2026-11-29 from the owner's tracker)
 This header was stale; it now follows the owner's own tracker (given in the DEV-NIGHT-01 brief).
 
@@ -1839,11 +1853,14 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   "due today (…)"/"due tomorrow (…)". Now "what is due today/tomorrow / anything overdue?" is
   answered **by rule from the database** (Overdue/Today/Tomorrow/Later); the facts keep the day
   words. Not fixed (owner's call): "What tasks are open?" sometimes gets only a count from the
-  model. pytest 642 passed + 1 skipped, Vitest 277, build OK.
+  model. pytest 642 passed + 1 skipped, Vitest 277, build OK. Commit `cb19560`, CI run
+  **46502581233**: all 3 jobs green.
+- **End of run:** live village stopped once, DB backed up (SQLite backup API, scratchpad),
+  `./village setup` (→ **0014**), `./village start`, `./village doctor` → **no failures** (Ollama
+  reachable, migration 0014, scheduler running). Live log: warm-up loaded qwen2.5:1.5b + prompt in 6.1 s.
 
 ## In progress
-- Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01
-  (see "Next").
+- Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 
 ## Needs owner decision
 1. **Node 20 vs 22** (see "Broken & known issues"): raise the minimum to Node 22, or pin
@@ -1962,6 +1979,10 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+**DEV-NIGHT-02 (overnight 2026-12-01/02)** — 8 small tasks, see "Morning report" (top) and "Night log
+(DEV-NIGHT-02)". Live village migrated to 0014 and restarted once at the end; doctor no failures.
+
+## Session before (DEV-WRAP-01)
 **DEV-WRAP-01 (2026-12-01), docs only** — README, new `CHANGELOG.md`, this file and
 `docs/DECISIONS.md` brought in line with the code; mentions of the old cloud brain removed outside the CHANGELOG
 history line (the superseded M7-A details stay in git history, `b87e27a`). No app code changed.
@@ -1982,11 +2003,9 @@ Summary of the work day it wraps up (2026-11-29/30, one line each in `CHANGELOG.
 - Live village: running on 8000, migration 0012, chat brain **Ollama** (chosen by the owner).
 
 ## Next
-In this order (owner's list, 2026-12-01):
-1. **DEV-TASK-01** — tasks get a due date, a "mark done" action (today a held task can only be
-   cancelled), and a reminder notification at the due time.
-2. **DEV-OPS-01** — per-instance PID file for `./village` (the shared `run/village.pid` caused
-   the 2026-11-30 live outage; see "Broken & known issues").
+DEV-TASK-01 / DEV-OPS-01 (the old items 1–2) are done (DEV-NIGHT-02). Remaining:
+1. **Owner browser check of DEV-NIGHT-02** — see "Morning report".
+2. (unchanged) Then M8 Voice per the v2 order, when the owner says so.
 3. **Pending owner checks** — M5: the Pending +1 / amber ring on the live village; Settings → AI
    brain click-through ("How to test Ollama (owner)"); Bangla answers from Ollama (never tested).
 4. **Open decisions** — see "Needs owner decision": Node 20 vs 22; ward names for the 5 templates;

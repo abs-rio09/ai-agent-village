@@ -3,6 +3,17 @@
 One line per piece of work. The details, tests and known limits of each are in
 [`PROGRESS.md`](PROGRESS.md); the decisions in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
+## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
+
+- `8119959` **DEV-OPS-01** — one PID file per instance (database + port): a scratch `./village` can no longer stop the live village.
+- `25e0d68` **DEV-TASK-01** — reminders get a due time ("tomorrow at 9am", "in 2 hours"; unclear → asked); Mark done for held tasks; migration 0013.
+- `cc83f31` **DEV-TASK-02** — reminders fire once at their due time (chat card, toast, opt-in browser notification), Snooze 10 min; migration 0014.
+- `5cc7289` **DEV-CHAT-01** — long chats drop the oldest messages so persona + facts always fit Ollama's 2048-token context.
+- `063c7ce` **DEV-UX-01** — suggestion chips on the empty chat, "thinking…" indicator, Done / Cancel on chat task cards.
+- `7856533` **DEV-PERF-01** — Ollama warm-up with the chat prompt (first word 5.4 s → 0.6 s here); first-word time logged.
+- `856b358` **DEV-ROUTE-02** — keyword ties are never decided by list order: AI pick among the tied, else the owner is asked.
+- `cb19560` **DEV-QA-01** — `docs/QA-chat.md` (15/15 with real qwen2.5:1.5b); "what is due today/tomorrow?" answered by rule.
+
 ## 2026-11-29 / 2026-11-30
 
 - `da484c9` **DEV-PREP-01** — health check, live database migrated to 0011, M6 Chat pushed, `docs/SPEC.md` links to `docs/ASSISTANT.md`.
