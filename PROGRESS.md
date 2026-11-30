@@ -1718,7 +1718,7 @@ with `VILLAGE_ENV_FILE=/nonexistent/.env`. CI run **46434479679** on that fix (`
 docs-only commit) failed 1 Vitest test: `org.test.tsx` breadcrumb test read the Unions page's
 breadcrumb right after its heading, before the page's data came (a race that the lazy pages
 make more likely; it had also failed once locally). Fixed with `waitFor` (same expected value).
-CI on that fix: see the commit after it.
+CI run **46435874781** on that fix (`d5ebd64`): **all 3 jobs green**.
 - Assistant slip, no harm done: one shell line renamed the real `data/.env` for a moment and the
   next line renamed it back (same file, mode 600, mtime unchanged; the village kept running).
 - Tests (final run): pytest **532 passed, 1 skipped** (shellcheck not installed); Vitest **248
