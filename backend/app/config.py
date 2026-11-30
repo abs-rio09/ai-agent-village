@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     scheduler: bool = True
     # The agent health check fails a task that has been RUNNING without progress for this long.
     stuck_task_minutes: int = 30
+    # Load the Ollama model in the background at start and when the brain is switched on, so the
+    # first answer does not wait for a cold load (DEV-PERF-01). Tests switch it off.
+    model_warmup: bool = True
     # Uploaded documents (M6). Empty = a "documents" folder next to the database, so the default
     # is data/documents and a scratch VILLAGE_DB_PATH never writes into the live village's folder.
     documents_dir: Path | None = None

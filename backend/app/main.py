@@ -19,7 +19,7 @@ from uvicorn.config import LOGGING_CONFIG
 from app import __version__
 from app.api import api_router
 from app.config import get_settings
-from app.db import get_engine
+from app.db import get_engine, get_session_factory
 from app.documents import MAX_DOCUMENT_BYTES
 from app.live import broadcaster
 from app.scheduler import get_scheduler
@@ -107,6 +107,14 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 logging.getLogger("village.scheduler").warning(
                     "the scheduler was not started: the database has no schedule table (run ./village setup)"
                 )
+        if inspect(engine).has_table("app_meta"):
+            try:
+                from app.ai import brain  # here: only the start needs it
+
+                with get_session_factory()() as db:
+                    brain.warm_up_if_chosen(db)  # DEV-PERF-01: in the background, never waited for
+            except Exception:  # noqa: BLE001
+                logging.getLogger("village.ai").exception("the Ollama warm-up could not be started")
     try:
         yield
     finally:

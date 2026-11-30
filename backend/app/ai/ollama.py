@@ -30,6 +30,7 @@ NUM_PREDICT = 512  # the longest answer, in tokens
 KEEP_ALIVE = "5m"
 HISTORY_MESSAGES = 6  # the last messages of the conversation sent as context
 TIMEOUT_SECONDS = 60.0
+WARMUP_TIMEOUT = 120.0  # a cold load from disk on this CPU; it runs in the background
 # connect: Ollama is on this PC, so a slow connect means it is not running. read: the wait for the
 # first piece (a cold model load on this CPU takes a while) and between two pieces.
 TIMEOUT = httpx.Timeout(TIMEOUT_SECONDS, connect=3.0)
@@ -152,6 +153,27 @@ class OllamaProvider(ChatProvider):
             raise ProviderError("unavailable", "The connection to Ollama broke off. Try again.") from None
         if not got_text:
             raise ProviderError("empty", "Ollama sent an empty answer.")
+
+    async def warm_up(self, system: str) -> float:
+        """Load the model into RAM AND let Ollama read the chat's system prompt once (one answer
+        token), with the chat's own num_ctx — a different num_ctx would make Ollama load the model
+        again. Ollama keeps that prompt prefix cached, so the next answer starts in a fraction of a
+        second instead of re-reading persona + facts (measured: ~4–5 s → ~0.15 s on this PC).
+        Kept for KEEP_ALIVE. Returns the seconds it took. Raises ProviderError."""
+        started = time.perf_counter()
+        body = self._body([{"role": "system", "content": system}], stream=False, num_predict=1)
+        try:
+            async with self._client() as client:
+                response = await client.post("/api/chat", json=body, timeout=httpx.Timeout(WARMUP_TIMEOUT, connect=3.0))
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise _not_running() from None
+        except httpx.TimeoutException:
+            raise ProviderError("timeout", f"Ollama did not load '{self.model}' within {WARMUP_TIMEOUT:.0f} seconds.") from None
+        except httpx.TransportError:
+            raise _not_running() from None
+        if response.status_code != 200:
+            raise _error_for(response.status_code, response.content, self.model)
+        return time.perf_counter() - started
 
     async def list_models(self) -> list[str]:
         """The names of the pulled models (GET /api/tags)."""

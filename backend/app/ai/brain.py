@@ -8,15 +8,21 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import threading
 from typing import Literal
 
 import httpx
 from sqlalchemy.orm import Session
 
-from app.ai.ollama import DEFAULT_MODEL, MODEL_RE, OllamaProvider
-from app.ai.providers import ChatProvider, ClaudeProvider
+from app.ai.ollama import DEFAULT_MODEL, KEEP_ALIVE, MODEL_RE, OllamaProvider
+from app.ai.providers import ChatProvider, ClaudeProvider, ProviderError
+from app.config import get_settings
 from app.db import utcnow
 from app.models import AppMeta, get_meta
+
+log = logging.getLogger("village.ai")
 
 BrainChoice = Literal["demo", "ollama"]
 CHOICES: tuple[BrainChoice, ...] = ("demo", "ollama")
@@ -65,3 +71,37 @@ def ollama(db: Session) -> OllamaProvider:
 def active(db: Session) -> OllamaProvider | None:
     """The AI provider that answers open questions now, or None for Demo."""
     return ollama(db) if choice(db) == "ollama" else None
+
+
+# ---------------------------------------------------------------- warm-up (DEV-PERF-01)
+
+
+def warm_up_in_background(db: Session, model_name: str | None = None) -> threading.Thread | None:
+    """Load the model in Ollama and let it read the current system prompt, on a background thread
+    (the caller never waits). Logs how long it took, or why it failed. Returns the thread (tests
+    join it), or None when switched off."""
+    if not get_settings().model_warmup:
+        return None
+    from app.ai.context import current_system_prompt  # here: context imports the scheduler
+
+    model_name = model_name or model(db)
+    system = current_system_prompt(db)  # read now, in the caller's session; the thread gets text only
+    provider = OllamaProvider(model_name, transport=ollama_transport)
+
+    def run() -> None:
+        try:
+            seconds = asyncio.run(provider.warm_up(system))
+            log.info("ollama warm-up: %s loaded and read the system prompt in %.1f s (kept for %s)", model_name, seconds, KEEP_ALIVE)
+        except ProviderError as exc:
+            log.warning("ollama warm-up of %s failed: %s", model_name, exc.message)
+        except Exception:  # noqa: BLE001  (a warm-up must never take the village down)
+            log.exception("ollama warm-up of %s failed unexpectedly", model_name)
+
+    thread = threading.Thread(target=run, name="ollama-warmup", daemon=True)
+    thread.start()
+    return thread
+
+
+def warm_up_if_chosen(db: Session) -> threading.Thread | None:
+    """At village start: warm up only when the owner chose Ollama."""
+    return warm_up_in_background(db) if choice(db) == "ollama" else None

@@ -1811,7 +1811,18 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   task goes). The assistant's bubble shows animated "thinking…" until the first word arrives. Chat
   task cards: **Cancel** for any open task, **Done** for held tasks (Snooze for fired reminders).
   `help` now mentions reminder times. Frontend + help text only; **not checked in a browser**.
-  pytest 620 passed + 1 skipped, Vitest 277 passed, build OK.
+  pytest 620 passed + 1 skipped, Vitest 277 passed, build OK. Commit `063c7ce`, CI run
+  **46497346934**: all 3 jobs green.
+- **DEV-PERF-01 — speed.** Warm-up in the background (never waited for) at village start (if
+  Ollama is the brain), when the brain is switched on, and when the model changes: one `/api/chat`
+  with the current system prompt (persona + facts), `num_predict 1`, the chat's own `num_ctx`
+  2048, `keep_alive 5m` — so Ollama has the model loaded AND the prompt prefix cached. Every answer
+  logs "first word after X s" and "answered in Y s" (village.log). Flag `VILLAGE_MODEL_WARMUP`
+  (default on; tests off). **Real check, qwen2.5:1.5b, scratch server**: cold first word 5.4 s;
+  load-only warm-up 4.3 s; prompt-priming warm-up after a cold start **0.57 s**, then 0.11 s. The
+  client saw the first SSE token at the same moment the server logged it (5.46 vs 5.43 s): no
+  buffering. Note: the facts header holds the current minute, so the cached prefix beyond the
+  persona is reused only within the same minute. pytest 628 passed + 1 skipped, Vitest 277, build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01

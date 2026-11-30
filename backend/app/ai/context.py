@@ -229,3 +229,12 @@ def fit_history(system: str, history: Sequence[Any], num_ctx: int, reserve: int)
         kept[-1] = newest
         cut = True
     return Fitted(tuple(kept), len(history) - len(kept), cut)
+
+
+def current_system_prompt(db: Session) -> str:
+    """The chat brain's system prompt right now: persona, village name and village facts."""
+    from app.ai.persona import system_prompt  # persona has no imports; kept local for clarity
+    from app.models import Village
+
+    village = db.execute(select(Village)).scalars().first()
+    return system_prompt(village.name if village else None, facts=village_facts(db))

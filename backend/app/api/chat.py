@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -40,11 +41,10 @@ from sqlalchemy.orm import Session
 from app import chat
 from app.ai import brain
 from app.ai.ollama import HISTORY_MESSAGES, NUM_CTX, NUM_PREDICT
-from app.ai.context import fit_history, village_facts
-from app.ai.persona import system_prompt
+from app.ai.context import current_system_prompt, fit_history
 from app.ai.providers import ChatProvider, ChatTurn, ProviderError, text_pieces
 from app.db import as_utc, get_session, get_session_factory, utcnow
-from app.models import ChatMessage, Conversation, Village
+from app.models import ChatMessage, Conversation
 from app.security import AuthContext, current_auth
 
 log = logging.getLogger("village.chat")
@@ -301,10 +301,19 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
             provider = reply.live.name
             model = reply.live.model
             fixed = None
+            started = time.perf_counter()
+            first_word: float | None = None
             try:
                 async for piece in reply.live.stream(reply.system, reply.history):
+                    if first_word is None:
+                        first_word = time.perf_counter() - started
+                        log.info("chat: %s first word after %.2f s", model, first_word)  # DEV-PERF-01
                     sent.append(piece)  # before the yield: once yielded, the browser may have it
                     yield _event("token", {"text": piece})
+                log.info(
+                    "chat: %s answered in %.2f s (first word %.2f s, %s characters)",
+                    model, time.perf_counter() - started, first_word or 0.0, sum(len(piece) for piece in sent),
+                )
             except Exception as exc:  # noqa: BLE001  (any failure of the AI brain → plain words + Demo)
                 if isinstance(exc, ProviderError):
                     notice = exc.message
@@ -392,8 +401,7 @@ def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthCon
     rule = chat.rule_answer(db, text, brain=live.name)
     if rule is not None:
         return Reply(replace(rule, provider=chat.RULES_PROVIDER))
-    village = db.execute(select(Village)).scalars().first()
-    system = system_prompt(village.name if village else None, facts=village_facts(db))
+    system = current_system_prompt(db)
     # DEV-CHAT-01: never let Ollama cut the persona and the facts off a long chat.
     fitted = fit_history(system, history_of(db, conversation.id), NUM_CTX, NUM_PREDICT)
     if fitted.dropped or fitted.cut:

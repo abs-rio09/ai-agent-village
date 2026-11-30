@@ -42,6 +42,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     # No scheduler thread either: tests fire schedules themselves (app.scheduler.run_schedule);
     # test_m4_memory_schedules.py switches it on where the real APScheduler is under test.
     monkeypatch.setenv("VILLAGE_SCHEDULER", "0")
+    # No Ollama warm-up (DEV-PERF-01): a test must never load a real model on this PC.
+    # test_perf01_warmup.py switches it on with a fake Ollama.
+    monkeypatch.setenv("VILLAGE_MODEL_WARMUP", "0")
     monkeypatch.delenv("VILLAGE_STUCK_TASK_MINUTES", raising=False)
     get_settings.cache_clear()
     reset_engine()

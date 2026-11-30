@@ -127,6 +127,8 @@ def set_brain(body: BrainChange, auth: AuthContext = Depends(current_auth), db: 
             details={"from": before, "to": body.brain},
         )
     db.commit()
+    if body.brain == "ollama":
+        brain.warm_up_in_background(db)  # DEV-PERF-01: the first answer finds it loaded
     return _settings(db)
 
 
@@ -143,6 +145,8 @@ def set_model(body: ModelChange, auth: AuthContext = Depends(current_auth), db: 
             details={"from": before, "to": body.model},
         )
     db.commit()
+    if before != body.model and brain.choice(db) == "ollama":
+        brain.warm_up_in_background(db, body.model)
     return _settings(db)
 
 
