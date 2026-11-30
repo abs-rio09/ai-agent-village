@@ -1713,7 +1713,8 @@ Pushed `ec362fd..842c6ae`. CI run **46433808940**: frontend jobs green, backend 
 532 passed** — `test_the_base_url_is_fixed_to_this_pc` called `get_settings()` without the test
 env fixture, so it read the real `data/.env` locally (and passed) but found none on CI. Fixed:
 it now checks `Settings.model_fields` (no `.env` read); shown failing before / passing after
-with `VILLAGE_ENV_FILE=/nonexistent/.env`. The CI run for that fix is named in the next commit.
+with `VILLAGE_ENV_FILE=/nonexistent/.env`. CI run **46434479679** on that fix (`92d195d`): **all 3 jobs green** — backend 533 passed
+(the runner has shellcheck), Vitest 248 passed, Node 20 build OK.
 - Assistant slip, no harm done: one shell line renamed the real `data/.env` for a moment and the
   next line renamed it back (same file, mode 600, mtime unchanged; the village kept running).
 - Tests (final run): pytest **532 passed, 1 skipped** (shellcheck not installed); Vitest **248
