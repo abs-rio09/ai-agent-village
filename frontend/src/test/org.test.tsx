@@ -323,9 +323,16 @@ describe("tree view and breadcrumbs", () => {
 
     await user.click(within(crumbs).getByRole("link", { name: "Study Upazila" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Union Management" })).toBeInTheDocument();
-    const unionCrumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(unionCrumbs).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Shantipur", "Study Upazila"]);
+    // the heading comes before the page's data: the breadcrumb is "Village" until the tree loads
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Shantipur", "Study Upazila"]),
+    );
 
+    const unionCrumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     await user.click(within(unionCrumbs).getByRole("link", { name: "Shantipur" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Upazila Management" })).toBeInTheDocument();
   });
