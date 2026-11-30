@@ -352,20 +352,21 @@ def test_a_work_message_becomes_a_routed_task_with_the_right_agent(api: TestClie
     assert [child["assigned_agent"]["id"] for child in task["children"]] == [mina["id"]]
 
 
-def test_work_nobody_can_take_is_not_done_and_creates_no_task(api: TestClient) -> None:  # noqa: F811
+def test_work_nobody_can_take_becomes_a_general_task_of_the_central_manager(api: TestClient) -> None:  # noqa: F811
+    """DEV-ROUTE-01: no longer NOT DONE — the Central Manager keeps it open as a general task."""
     conversation = new_chat(api)
-    found, _ = say(api, conversation["id"], "make a revision plan for my exam")
+    found, _ = say(api, conversation["id"], "make a revision plan for my exam")  # Study matched, but no agent
     text = answer_text(found)
-    assert text.startswith("**NOT DONE** — no task was created.") and "Reason:" in text
-    assert _done(found)["task_id"] is None
-    assert _tasks() == []
+    assert "general task, kept by the Central Manager" in text and "no routing keyword matched" in text
+    task_id = _done(found)["task_id"]
+    assert task_id is not None and [row[:2] + row[3:4] for row in _tasks()] == [(task_id, "general", "ASSIGNED")]
 
     from tests.test_m3_agents import make_agent
 
     make_agent(api, name="Mina")  # a study agent exists, but nothing matches "coffee"
     found, _ = say(api, conversation["id"], "make me a coffee")
-    assert answer_text(found).startswith("**NOT DONE**") and _tasks() == []
-
+    assert "general task, kept by the Central Manager" in answer_text(found)
+    assert len(_tasks()) == 2
 
 def test_an_at_mention_goes_straight_to_that_agent_case_insensitive(api: TestClient) -> None:  # noqa: F811
     from app.task_runner import drain

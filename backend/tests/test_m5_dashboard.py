@@ -60,8 +60,9 @@ def test_overview_counts_match_the_rows(api: TestClient) -> None:  # noqa: F811
 
     send(api, EXAM_REQUEST), send(api, "hello there"), send(api, DEMO_APPROVAL_PHRASE), send(api, DEMO_APPROVAL_PHRASE)
     drain()
-    # exam: request + child SUCCEEDED (2); hello: request FAILED (1); two approvals: 2 requests RUNNING, 2 children waiting
-    assert {key: stats(api)[key] for key in TASK_KEYS} == {"running_tasks": 2, "completed_tasks": 2, "failed_tasks": 1, "pending_approvals": 2}
+    # exam: request + child SUCCEEDED (2); hello: kept open by the Central Manager (DEV-ROUTE-01: not FAILED,
+    # not running); two approvals: 2 requests RUNNING, 2 children waiting
+    assert {key: stats(api)[key] for key in TASK_KEYS} == {"running_tasks": 2, "completed_tasks": 2, "failed_tasks": 0, "pending_approvals": 2}
     first, second = sorted(pending(api), key=lambda item: item["id"])
     ok(api.post(f"/api/approvals/{first['id']}/reject"))
     assert stats(api)["pending_approvals"] == 1  # a decided request no longer counts
@@ -70,7 +71,7 @@ def test_overview_counts_match_the_rows(api: TestClient) -> None:  # noqa: F811
     assert stats(api)["pending_approvals"] == 0
     drain()
     after = stats(api)
-    assert {key: after[key] for key in TASK_KEYS} == {"running_tasks": 0, "completed_tasks": 4, "failed_tasks": 3, "pending_approvals": 0}
+    assert {key: after[key] for key in TASK_KEYS} == {"running_tasks": 0, "completed_tasks": 4, "failed_tasks": 2, "pending_approvals": 0}
 
     # the numbers are the database's: compare with plain SQL
     assert after["completed_tasks"] == rows("SELECT COUNT(*) FROM task WHERE status = 'SUCCEEDED'")[0][0]

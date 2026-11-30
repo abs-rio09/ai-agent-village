@@ -44,6 +44,10 @@ STATUS_WORDS = {
 }
 
 
+# Held tasks (DEV-ROUTE-01): open, kept by the Central Manager, never run.
+HELD_WORDS = {"reminder": "personal reminder, open", "general": "general task, open"}
+
+
 def estimate_tokens(text: str) -> int:
     """A cautious token count without a tokenizer: ~4 ASCII characters per token, and one token
     per other character (Bangla and other scripts cost far more than English)."""
@@ -75,18 +79,19 @@ def _tasks(db: Session) -> _Section:
     where = (Task.status.in_(OPEN_STATUSES), Task.kind != "health_check")
     total = db.execute(select(func.count()).select_from(Task).where(*where)).scalar_one()
     rows = db.execute(
-        select(Task.id, Task.title, Task.status, Task.priority, Agent.display_name)
+        select(Task.id, Task.title, Task.status, Task.priority, Task.kind, Agent.display_name)
         .outerjoin(Agent, Agent.id == Task.assigned_agent_id)
         .where(*where)
         .order_by(Task.id.desc())
         .limit(MAX_TASKS)
     ).all()
     lines = [
-        f"- #{task_id} {_cut(title, TITLE_CHARS)} — {STATUS_WORDS.get(status, status.lower())}, "
-        f"agent: {_cut(agent, NAME_CHARS) if agent else 'not assigned yet'}, priority {priority}"
-        for task_id, title, status, priority, agent in rows
+        f"- #{task_id} {_cut(title, TITLE_CHARS)} — "
+        + (HELD_WORDS[kind] if kind in HELD_WORDS else STATUS_WORDS.get(status, status.lower()))
+        + f", agent: {_cut(agent, NAME_CHARS) if agent else 'not assigned yet'}, priority {priority}"
+        for task_id, title, status, priority, kind, agent in rows
     ]
-    return _Section("Open tasks", lines, total, empty="none (no task is open)")
+    return _Section("Open tasks", lines, total)
 
 
 def _agents(db: Session) -> _Section:
@@ -136,7 +141,7 @@ def village_facts(db: Session, now: datetime | None = None, budget: int = BUDGET
         f"{tz.key}; read-only):"
     )
     sections = [_tasks(db), _agents(db), _schedules(db, now)]
-    approvals = f"Pending approval requests: {_pending_approvals(db)}."
+    approvals = f"Pending approvals: {_pending_approvals(db)}."
     note = "Tasks have no due dates in this village."
 
     def render() -> str:

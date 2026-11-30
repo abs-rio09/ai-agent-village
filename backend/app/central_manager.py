@@ -2,8 +2,13 @@
 
 It never does the work itself (docs/SPEC.md §5): it classifies a request, picks an ACTIVE
 agent in the matching Upazila, delegates a child task to that agent and, when the child tasks
-are finished, collects their outputs into a report. There is no AI in here — the routing is
-the keyword table in app/routing_keywords.py.
+are finished, collects their outputs into a report. The routing is the keyword table in
+app/routing_keywords.py; when no keyword matches and Ollama is the chat brain, `ai_route` asks
+the model to pick ONE agent from the real list (the answer must be an exact name; DEV-ROUTE-01).
+
+A request that nothing routes is never FAILED just for that: it is kept by the Central Manager as
+a held task — kind "reminder" ("remind me …") or "general" — that stays open (ASSIGNED, not run by
+the worker) until the Chairman cancels it. Nothing pretends it was done.
 """
 
 from __future__ import annotations
@@ -21,6 +26,14 @@ from app.models import Agent, AgentMessage, Task, UnionUnit, Upazila, UpazilaTem
 from app.providers import DEMO_PREFIX
 from app.routing_keywords import ROUTING_KEYWORDS, STOPWORDS
 from app.task_status import ASSIGNED, SUCCEEDED
+
+# Held tasks: kept by the Central Manager, open until the Chairman cancels them; never run.
+REMINDER = "reminder"
+GENERAL = "general"
+HELD_KINDS = (REMINDER, GENERAL)
+
+METHOD_KEYWORD = "demo keyword routing"  # as stored since M3
+METHOD_AI = "picked by AI"
 
 MAX_DELEGATION_DEPTH = 3  # the Chairman's task is depth 0; its children 1, then 2, then 3
 
@@ -229,9 +242,118 @@ def route(db: Session, task: Task) -> Routing:
             "agent_path": location.path,
             "agent_matched_words": agent_words,
             "active_candidates": len(candidates),
-            "method": "demo keyword routing",
+            "method": METHOD_KEYWORD,
         },
     )
+
+
+# ---------------------------------------------------------------- AI pick (DEV-ROUTE-01)
+
+AI_PICK_TIMEOUT = 30.0  # seconds; the answer is a few tokens
+AI_PICK_MAX_AGENTS = 30
+NO_PICK = "NONE"
+
+
+def _active_agent_rows(db: Session) -> list[Any]:
+    return list(
+        db.execute(
+            agent_rows_query().where(Agent.is_central_manager.is_(False), Agent.lifecycle == "active").order_by(Agent.id)
+        ).all()
+    )
+
+
+def ai_pick_prompt(text: str, rows: Sequence[Any]) -> str:
+    lines = []
+    for agent, _template, _office, _ward, _union, upazila in rows[:AI_PICK_MAX_AGENTS]:
+        where = f", {upazila.name}" if upazila is not None else ""
+        lines.append(f"- {agent.display_name} ({agent.role}{where})")
+    return (
+        "Choose the ONE agent below that should do this request.\n"
+        f"Request: {_normalise(text)[:300]}\n"
+        "Agents:\n" + "\n".join(lines) + "\n"
+        f"Answer with the agent's exact name from the list and nothing else. If none fits, answer {NO_PICK}."
+    )
+
+
+def parse_ai_pick(answer: str, rows: Sequence[Any]) -> Any | None:
+    """The row whose agent name the model answered — exactly one name from the list (case and
+    surrounding quotes/punctuation ignored), else None. Names shared by two agents never count."""
+    cleaned = answer.strip().splitlines()[0].strip() if answer.strip() else ""
+    cleaned = cleaned.strip(" \t\"'`*.:-").removeprefix("@").strip()
+    if not cleaned or cleaned.upper() == NO_PICK:
+        return None
+    found = [row for row in rows[:AI_PICK_MAX_AGENTS] if row[0].display_name.casefold() == cleaned.casefold()]
+    return found[0] if len(found) == 1 else None
+
+
+def ai_route(db: Session, text: str) -> tuple[Routing | None, str]:
+    """Ask the Ollama chat brain to pick one agent. (routing, note): routing is None when Ollama is
+    not the brain, is not reachable, or did not answer one exact name; the note says why."""
+    import httpx  # here: only this path needs it
+
+    from app.ai import brain, ollama
+
+    provider = brain.active(db)
+    if provider is None:
+        return None, "Ollama is not the chat brain"
+    rows = _active_agent_rows(db)
+    if not rows:
+        return None, "there is no active agent to pick"
+    body = {
+        "model": provider.model,
+        "stream": False,
+        "keep_alive": ollama.KEEP_ALIVE,
+        "options": {"num_ctx": ollama.NUM_CTX, "num_predict": 16, "temperature": 0},
+        "messages": [{"role": "user", "content": ai_pick_prompt(text, rows)}],
+    }
+    try:
+        with httpx.Client(
+            base_url=ollama.BASE_URL,
+            timeout=httpx.Timeout(AI_PICK_TIMEOUT, connect=3.0),
+            transport=brain.ollama_transport,  # type: ignore[arg-type]  (tests: a MockTransport)
+            trust_env=False,
+        ) as client:
+            response = client.post("/api/chat", json=body)
+        answer = str(((response.json() or {}).get("message") or {}).get("content") or "") if response.status_code == 200 else ""
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None, "Ollama did not answer"
+    row = parse_ai_pick(answer, rows)
+    if row is None:
+        return None, "the model did not name exactly one agent from the list"
+    agent, _template, office, ward, union, upazila = row
+    location = location_of(office, ward, union, upazila)
+    return (
+        Routing(
+            row=row,
+            details={
+                "upazila_id": upazila.id if upazila is not None else None,
+                "upazila_name": upazila.name if upazila is not None else "",
+                "matched_keywords": [],
+                "agent_id": agent.id,
+                "agent_name": agent.display_name,
+                "agent_role": agent.role,
+                "agent_path": location.path,
+                "agent_matched_words": [],
+                "active_candidates": len(rows),
+                "method": f"{METHOD_AI} (Ollama · {provider.model})",
+            },
+        ),
+        "picked by AI",
+    )
+
+
+def stored_routing(db: Session, task: Task) -> Routing | None:
+    """An AI pick made when the request was sent (task.input["routing"]), if that agent is still
+    active — so the worker delegates to the agent the chat named instead of routing again."""
+    details = (task.input or {}).get("routing") if isinstance(task.input, dict) else None
+    if not isinstance(details, dict) or not isinstance(details.get("agent_id"), int):
+        return None
+    row = db.execute(
+        agent_rows_query().where(
+            Agent.id == details["agent_id"], Agent.lifecycle == "active", Agent.is_central_manager.is_(False)
+        )
+    ).first()
+    return Routing(row=row, details=details) if row is not None else None
 
 
 def delegate(

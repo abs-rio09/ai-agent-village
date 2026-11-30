@@ -59,6 +59,15 @@ def run(api: TestClient, title: str = EXAM_REQUEST, **extra: Any) -> dict[str, A
     return detail(api, task["id"])
 
 
+def assert_held(done: dict[str, Any], reason: str) -> None:
+    """DEV-ROUTE-01: an unroutable request is not FAILED; the Central Manager keeps it open as a
+    general task, and its output says why."""
+    assert done["status"] == "ASSIGNED" and done["kind"] == "general", done
+    assert done["assigned_agent"]["is_central_manager"] is True
+    assert done["children"] == [] and done["error"] is None and done["completed_at"] is None
+    assert done["output"].startswith("General task, kept by the Central Manager") and reason in done["output"], done["output"]
+
+
 def agent_in(api: TestClient, upazila: dict[str, Any], key: str, name: str, ward_name: str | None = None) -> dict[str, Any]:  # noqa: F811
     """A new Union + Ward in `upazila` with one agent in the ward's office."""
     union = ok(api.post(f"/api/upazilas/{upazila['id']}/unions", json={"name": f"{name} Union"}), 201)
@@ -437,29 +446,28 @@ def test_best_matching_agent_in_the_upazila_gets_the_task(api: TestClient) -> No
 def test_no_matching_upazila_fails_with_a_readable_reason(api: TestClient, recorder: RecordingProvider) -> None:  # noqa: F811
     make_agent(api)
     done = run(api, "hello there")
-    assert done["status"] == "FAILED" and done["children"] == [] and done["messages"] == []
-    assert "could not tell which Upazila this request belongs to" in done["error"]
-    assert done["output"] is None and done["completed_at"] is not None
+    assert_held(done, "could not tell which Upazila this request belongs to")
+    assert done["messages"] == []
 
     missing = run(api, "write a marketing plan")  # a known topic, but the village has no Business Upazila
-    assert missing["status"] == "FAILED"
-    assert "'Business Upazila'" in missing["error"] and "no Upazila for it" in missing["error"]
+    assert_held(missing, "'Business Upazila'")
+    assert "no Upazila for it" in missing["output"]
     assert central_manager(api)["runtime_state"] == "idle"
 
 
 def test_no_active_agent_fails_with_a_readable_reason(api: TestClient) -> None:  # noqa: F811
     study_office(api)  # Study Upazila with 45 offices and no agent
     done = run(api)
-    assert done["status"] == "FAILED" and done["children"] == []
-    assert done["error"] == (
+    assert_held(
+        done,
         "The request was matched to 'Study Upazila' (keywords: exam), but that Upazila has no active agent. "
-        "Create or activate an agent in one of its Offices and send the request again."
+        "Create or activate an agent in one of its Offices and send the request again.",
     )
 
 
 def test_village_without_upazilas_fails_with_a_readable_reason(api: TestClient) -> None:  # noqa: F811
     done = run(api, "anything at all")
-    assert done["status"] == "FAILED" and "no Upazilas yet" in done["error"]
+    assert_held(done, "no Upazilas yet")
 
 
 def test_paused_and_disabled_agents_never_receive_tasks(api: TestClient) -> None:  # noqa: F811
@@ -475,9 +483,8 @@ def test_paused_and_disabled_agents_never_receive_tasks(api: TestClient) -> None
     assert done["children"][0]["assigned_agent"]["id"] == other["id"]  # the paused best match was skipped
 
     ok(api.post(f"/api/agents/{other['id']}/pause"))
-    failed = run(api)
-    assert failed["status"] == "FAILED" and failed["children"] == []
-    assert "has no active agent. (3 agents there are paused or disabled.)" in failed["error"]
+    held = run(api)
+    assert_held(held, "has no active agent. (3 agents there are paused or disabled.)")
     for agent in (best, other, disabled):
         tasks = ok(api.get(f"/api/tasks?agent_id={agent['id']}"))
         assert len(tasks) == (1 if agent is other else 0)
@@ -532,7 +539,7 @@ def test_central_manager_never_does_the_work_itself(api: TestClient, recorder: R
     assert done["output"].startswith("[Demo] Central Manager report") and "recorded reply of Mina" in done["output"]
 
     recorder.calls.clear()
-    assert run(api, "hello there")["status"] == "FAILED"  # nobody to delegate to: it fails, it does not answer
+    assert_held(run(api, "hello there"), "could not tell")  # nobody to delegate to: kept open, not answered
     assert recorder.calls == []
 
     # even a task handed to the Central Manager by mistake is refused, not answered
@@ -737,8 +744,11 @@ def test_background_worker_runs_with_the_app_and_recovers_on_start(migrated: Pat
         done = wait_for(client, first["id"])
         assert done["status"] == "SUCCEEDED", done
         assert done["children"][0]["output"].startswith("[Demo] Mina")
-        failed = wait_for(client, send(client, "hello there")["id"])
-        assert failed["status"] == "FAILED" and "could not tell" in failed["error"]
+        held_id = send(client, "hello there")["id"]
+        deadline = time.monotonic() + 15
+        while detail(client, held_id)["kind"] != "general" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert_held(detail(client, held_id), "could not tell")  # kept open by the Central Manager
     # the lifespan stopped the worker: nothing is processed any more
     assert not [thread for thread in __import__("threading").enumerate() if thread.name == "village-task-worker"]
 
@@ -842,7 +852,13 @@ def test_task_api_validation_filters_and_404(api: TestClient) -> None:  # noqa: 
     manager = central_manager(api)
     first = run(api, "  exam one  ", description="  with spaces  ")
     assert (first["title"], first["description"]) == ("exam one", "with spaces")
-    failed = run(api, "hello there")
+    failed = run(api, "hello there")  # held as an open general task since DEV-ROUTE-01 …
+    assert failed["status"] == "ASSIGNED"
+    with get_session_factory()() as db:  # … so make one really FAILED for the status filter
+        row = db.get(Task, failed["id"])
+        assert row is not None
+        row.status, row.error = "FAILED", "failed for the filter test"
+        db.commit()
     queued = send(api, "exam three")
 
     def ids(query: str = "") -> list[int]:

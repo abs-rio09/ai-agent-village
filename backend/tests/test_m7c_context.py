@@ -34,8 +34,8 @@ def facts() -> str:
 def test_empty_village(migrated: Path) -> None:
     text = facts()
     assert text.startswith("Village facts (read from the village database just now, Mon 30 Nov 2026 12:00 Asia/Dhaka; read-only):")
-    assert "Open tasks: none (no task is open)." in text
-    assert "Pending approval requests: 0." in text
+    assert "Open tasks: none." in text  # explicit, so the model can say "There are no open tasks."
+    assert "Pending approvals: 0." in text
     assert "Tasks have no due dates in this village." in text
     assert "Agents (1):\n- Central Manager — Village Manager" in text  # created by the migrations
     assert "Next scheduled runs (times in Asia/Dhaka): none." in text
@@ -67,7 +67,7 @@ def test_contents(api: TestClient) -> None:  # noqa: F811
     assert f"- #{first['id']} help me prepare for my exam — queued, agent: not assigned yet, priority high" in text
     assert text.index("water the plants") < text.index("help me prepare")  # newest first
     assert "done already" not in text and "the health check" not in text  # finished / built-in work
-    assert "Pending approval requests: 1." in text
+    assert "Pending approvals: 1." in text
     assert "- Mina — Study Assistant" in text and "- Rafi — Gardener (paused)" in text
     assert "Old Bot" not in text  # disabled agents are left out
     schedules = text.split("Next scheduled runs (times in Asia/Dhaka) (3):\n", 1)[1].splitlines()

@@ -18,14 +18,13 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M6 Chat A** — conversations + Demo streaming API | Committed and pushed. Migration **0011**. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat B** — chat home page + Control Room nav | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
-| **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built, then **replaced by M7-B** (Gemini removed). |
-| **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
+| **M7 — AI Brain** (DEV-M7-A → B → C) | Gemini (M7-A) was **replaced** by the local **Ollama** brain (M7-B, migration **0012**; real Test connection OK, qwen2.5:1.5b, 5.3 s). M7-C: the brain reads read-only village facts (tasks, approvals, agents, schedules); live since the owner's `./village restart`. **Owner check pending** (see "How to test Ollama"). |
 | **DEV-UI-01** — Claude-style chat home layout (frontend only) | Committed. Checked by the assistant in headless Chromium (1280 px, 390 px). **Owner look pending.** |
 | **DEV-UI-02** — stale offline banner + header brain pill (frontend only) | Committed. Vitest + headless check by the assistant. **Owner look pending.** |
-| **DEV-M7-C** — read-only village facts for the Ollama chat | Committed. Real Ollama check by the assistant on a scratch server. **Live village needs `./village restart` to use it** (not restarted by the assistant). |
+| **DEV-ROUTE-01** — work never fails for missing keywords | Committed. Reminders and unroutable work are kept open by the Central Manager; AI pick with Ollama. Real check on a scratch server. **Owner check pending.** |
 
-`origin/main` follows `main`: everything up to and including DEV-M7-B-FINISH is pushed (the
-commits and the CI run are under "Last session"). GitHub CI runs on every push.
+`origin/main` follows `main`: every session's work is pushed (the latest commit and CI run are
+under "Last session"). GitHub CI runs on every push.
 
 The details of each milestone are below under "Done". Older lines further down that say "not yet
 accepted" or "not pushed" are history from the session that wrote them.
@@ -1708,6 +1707,61 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   checked**. The live village was **not restarted**: it serves the scroll fix (frontend rebuilt)
   but its chat uses the facts only after `./village restart`.
 
+## DEV-ROUTE-01 — work requests never fail on missing keywords (2026-11-30)
+- **"remind me …"** (also "please/can you remind me …") → a task of the new kind **`reminder`**,
+  ASSIGNED to the **Central Manager**, no Upazila or keyword needed. The reply says plainly that
+  the village does **not** send a message at a set time yet: the reminder is the open task.
+- **No keyword match** for other work: with Ollama as the brain, `central_manager.ai_route` asks
+  the model to pick ONE agent from the real list of active agents (short prompt, `num_predict` 16,
+  temperature 0, 30 s timeout). The answer must be exactly one listed name (case, quotes, `@`,
+  `**` and a full stop are forgiven; a name two agents share never counts). Invalid / no answer /
+  Ollama down, or Demo mode → a task of the new kind **`general`**, kept by the Central Manager.
+  The chat says which: "routed by keyword (…)", "picked by AI (Ollama · <model>), because no
+  keyword matched", or "general task, kept by the Central Manager" (+ why the AI could not pick).
+- **Held tasks** (`reminder`, `general`): ASSIGNED to the Central Manager, the worker never runs
+  them (`_next_step` skips them), so they stay open — the village facts list them as "personal
+  reminder, open" / "general task, open" — until the Chairman **cancels** them. No migration
+  (`task.kind` has no CHECK constraint). The Task Center's routing panel says so.
+- An **AI pick is stored** in `task.input["routing"]`; the worker delegates to that agent (if still
+  active) instead of routing again. The worker's own path (requests from the Task Center): keywords
+  → AI pick (Ollama) → held as `general` with the reason in its output. **Nothing is FAILED any more
+  just because nothing matched.** The daily report counts held tasks as requests.
+- Keywords (Study): added `lab`, `lab report`, `report`, `nlp`, `presentation` (`assignment`,
+  `homework`, `class`, `course`, `quiz` were already there).
+- Village facts: empty lists are explicit — "Open tasks: none." and "Pending approvals: 0." — and
+  the persona says a "none" IS a fact ("There are no open tasks."). New persona line: when asked
+  which tasks/agents/schedules there are, list each (#number and title), not only a count.
+- **Found in the real check and fixed:** in one chat, after the rule reply to "remind me …", the
+  model answered "what tasks are open?" by copying that rule reply word for word. Now exchanges
+  answered by rules or the Demo fallback (and the question that got them) are not sent to the model
+  as history; the facts carry what they changed.
+- Tests: pytest **569 passed, 1 skipped** (shellcheck not installed) — 25 new in
+  `tests/test_route01.py` (3 remind-me phrasings, 9 study words, keyword hit, AI pick valid and
+  kept for the worker, 5 invalid answers, Ollama down, shared names, Demo fallback, Task Center path
+  held / AI-picked, facts) + 1 in `test_m7_ai.py` (rule/demo exchanges stay out of the history).
+  Changed old tests that expected FAILED for "no match" (now held, same reasons checked):
+  `test_m3_tasks.py` (7), `test_m6_chat.py` (1), `test_m4` daily report, `test_m5` overview counts,
+  `test_m6_documents` (queue goes on), `test_m7c_context` (empty wording), the history test
+  (Ollama-made history). Vitest **264 passed** (3 new: AI-pick text, held reminder/general text in
+  the Task Center). `npm run build` OK, no size warning.
+- **Real check** (scratch server 8041, own DB, variables inline on the one command, never exported,
+  no `./village` command there; live village PID 383628 unchanged, health 200). Real qwen2.5:1.5b:
+  - "remind me to submit NLP lab report tomorrow" → Task #4, kind `reminder`, ASSIGNED, agent
+    Central Manager, no error (0.4 s, badge Rules).
+  - "what tasks are open?" in the same chat, three fresh chats (after the fixes): run 1 listed all
+    6 open tasks by # and title incl. the new reminder; run 2 listed all 7 with details; run 3 said
+    "8 open tasks" (right) but listed only 4 titles without numbers (it merged the repeated
+    reminders). Before the history fix it once copied the rule reply instead of answering.
+  - "make a packing list for my trip" (no keyword; one Study agent "Mina") → "picked by AI (Ollama ·
+    qwen2.5:1.5b)" → Mina, stored for the worker (the scratch worker is off, so the delegation
+    itself was not run there; it is covered by pytest).
+- **Known limits:** held tasks can only be **cancelled** — there is no "mark done" yet (the status
+  rules do not allow ASSIGNED → SUCCEEDED; a small API + button would be needed). Reminders send no
+  notification at a time. Plain "report" ties with other areas: "write the monthly shop report" now
+  goes to Study (report 1 = shop 1, Study comes first); before it went to Business. The AI pick
+  blocks the single task worker for up to 30 s when Ollama is slow. A 1.5B model does not always
+  list every task (see run 3).
+
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
 1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
@@ -1729,8 +1783,8 @@ Ollama runs on this PC; nothing leaves it. The village only talks to `http://127
 8. To go back: choose **Demo** in Settings → AI brain.
 
 ## In progress
-- Nothing half-done. DEV-M7-C is committed; the live village runs it after `./village restart`.
-  The brain does not see memories or documents (not asked for).
+- Nothing half-done. DEV-ROUTE-01 is committed and the live village was restarted on it. The brain
+  does not see memories or documents (not asked for).
 
 ## Needs owner decision
 1. **Node 20 vs 22** (see "Broken & known issues"): raise the minimum to Node 22, or pin
@@ -1840,6 +1894,7 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+DEV-ROUTE-01 (2026-11-30): work never fails on missing keywords — see "DEV-ROUTE-01".
 DEV-M7-C (2026-11-30): read-only village facts for the Ollama chat + scroll fix — see "DEV-M7-C".
 DEV-UI-02 (2026-11-30): stale offline banner + header brain pill — see "DEV-UI-02".
 Earlier the same day:

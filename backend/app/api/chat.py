@@ -354,14 +354,29 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
 
 
 def history_of(db: Session, conversation_id: int, limit: int = HISTORY_MESSAGES) -> tuple[ChatTurn, ...]:
-    """The last `limit` user/assistant messages of the conversation, oldest first."""
-    rows = db.execute(
-        select(ChatMessage)
-        .where(ChatMessage.conversation_id == conversation_id, ChatMessage.role.in_(("user", "assistant")))
-        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-        .limit(limit)
-    ).scalars()
-    return tuple(ChatTurn(role=row.role, content=row.content) for row in reversed(list(rows)))  # type: ignore[arg-type]
+    """The last `limit` user/assistant messages for the AI brain, oldest first.
+
+    Exchanges answered by fixed rules or by the Demo fallback (a work message → Task, help, status,
+    "Ollama could not answer …") are left out, together with the user message that asked: a small
+    model tends to copy such a fixed reply instead of answering the new question (seen with
+    qwen2.5:1.5b in DEV-ROUTE-01). The village facts carry what those exchanges changed."""
+    rows = list(
+        db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.conversation_id == conversation_id, ChatMessage.role.in_(("user", "assistant")))
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(limit * 4)
+        ).scalars()
+    )
+    rows.reverse()
+    kept: list[ChatMessage] = []
+    for row in rows:
+        if row.role == "assistant" and row.provider in (chat.RULES_PROVIDER, chat.DEMO_PROVIDER):
+            if kept and kept[-1].role == "user":
+                kept.pop()  # the question that got the fixed reply
+            continue
+        kept.append(row)
+    return tuple(ChatTurn(role=row.role, content=row.content) for row in kept[-limit:])  # type: ignore[arg-type]
 
 
 def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthContext) -> Reply:

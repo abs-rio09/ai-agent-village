@@ -61,6 +61,32 @@ describe("Task Center", () => {
     expect(within(panel).getByRole("button", { name: "Cancel task" })).toBeInTheDocument();
   });
 
+  it("says when an AI picked the agent (DEV-ROUTE-01), not 'not by an AI model'", async () => {
+    const message = DONE_TASK.messages[0]!;
+    const routing = { ...(message.payload.routing as Record<string, unknown>), matched_keywords: [], method: "picked by AI (Ollama · qwen2.5:1.5b)", active_candidates: 3 };
+    const picked: TaskDetail = { ...DONE_TASK, messages: [{ ...message, payload: { ...message.payload, routing } }, ...DONE_TASK.messages.slice(1)] };
+    mockFetch({ [LIST]: { body: [picked] }, "GET /api/tasks/1": { body: picked } });
+    renderTasks("/tasks?id=1");
+    const panel = await screen.findByRole("region", { name: "Task 1" });
+    const result = within(panel).getByRole("region", { name: "Routing result" });
+    expect(result).toHaveTextContent("No keyword matched; picked by AI (Ollama · qwen2.5:1.5b) among 3 active agents.");
+    expect(result).not.toHaveTextContent("not by an AI model");
+  });
+
+  it.each([
+    ["reminder", "A personal reminder, kept by the Central Manager"],
+    ["general", "A general task, kept by the Central Manager"],
+  ])("a held %s task says the Central Manager keeps it open", async (kind, words) => {
+    const held: TaskDetail = { ...makeTask({ id: 7, title: "remind me to submit NLP lab report tomorrow", kind, status: "ASSIGNED" }), children: [], messages: [] };
+    mockFetch({ [LIST]: { body: [held] }, "GET /api/tasks/7": { body: held } });
+    renderTasks("/tasks?id=7");
+    const panel = await screen.findByRole("region", { name: "Task 7" });
+    const result = within(panel).getByRole("region", { name: "Routing result" });
+    expect(result).toHaveTextContent(words);
+    expect(result).toHaveTextContent("It stays open until you cancel it.");
+    expect(within(panel).queryByText("Waiting for the Central Manager to route this request…")).not.toBeInTheDocument();
+  });
+
   it("renders the routing result, child tasks, agent messages, output and timestamps of a task", async () => {
     mockFetch({ [LIST]: { body: [DONE_TASK] }, "GET /api/tasks/1": { body: DONE_TASK } });
     renderTasks("/tasks?id=1");

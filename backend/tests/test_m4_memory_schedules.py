@@ -655,8 +655,10 @@ def test_daily_report_counts_the_day_from_the_database(api: TestClient) -> None:
     assert output.endswith("Counted from the village's database. No AI model wrote this report.") and "[Demo]" not in output
     if day == datetime.now(ZoneInfo("Asia/Dhaka")).date().isoformat():  # (not in the hours before 21:00 Dhaka: then it is yesterday's report)
         assert "Requests and scheduled tasks created: 3" in output
-        assert "  SUCCEEDED: 1" in output and "  FAILED: 1" in output and "  RUNNING: 1" in output
-        assert "Delegated tasks created: 2" in output and "#2 hello there" in output.replace("#3", "#2").replace("#4", "#2")
+        # "hello there" matches nothing: kept open by the Central Manager (DEV-ROUTE-01), not FAILED
+        assert "  SUCCEEDED: 1" in output and "  ASSIGNED: 1" in output and "  RUNNING: 1" in output
+        assert "FAILED" not in output
+        assert "Delegated tasks created: 2" in output
     assert "Waiting for your approval right now: 1" in output
     assert "Agents: 3 active, 0 paused, 0 disabled" in output
     assert rows("SELECT runtime_state FROM agent WHERE is_central_manager = 1") == [("waiting",)]  # it still waits for the approval's task

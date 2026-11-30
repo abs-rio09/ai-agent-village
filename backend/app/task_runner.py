@@ -15,7 +15,8 @@ carries out the approved call:
 
 Tasks have a kind (models.Task.kind): a 'request' of the Chairman is routed by the Central
 Manager; a 'delegated', 'scheduled' or 'direct' (an @mention in the chat, M6 Chat) task is worked
-by its agent; 'health_check' and
+by its agent; 'reminder' and 'general' tasks are held by the Central Manager and never run
+(DEV-ROUTE-01: open until the Chairman cancels them); 'health_check' and
 'daily_report' are the two system tasks the scheduler creates — the runner itself does them.
 
 Every status change goes through `move_task`, which checks app.task_status and only changes a
@@ -207,6 +208,19 @@ def _finish_parent(db: Session, task: Task) -> None:
     db.commit()
 
 
+def _hold_as_general(db: Session, task: Task, reason: str | None) -> None:
+    """Keep an unroutable request with the Central Manager as an open general task (it stays
+    ASSIGNED; the queue skips held kinds). Its output says why; nothing claims it was done."""
+    task.kind = manager_rules.GENERAL
+    why = f" {reason}" if reason else ""
+    task.output = (
+        "General task, kept by the Central Manager: no Upazila or agent was found for it." + why + " "
+        "It stays open until you cancel it, or send it again naming an agent with @Name."
+    )
+    task.updated_at = utcnow()
+    db.commit()
+
+
 def _route(db: Session, task: Task) -> None:
     """The Central Manager's step for a request of the Chairman. It only routes and delegates."""
     manager = manager_rules.central_manager(db)
@@ -216,19 +230,26 @@ def _route(db: Session, task: Task) -> None:
         return
     if task.status == QUEUED and not move_task(db, task, ASSIGNED, assigned_agent_id=manager.id):
         return
+    has_children = db.execute(select(Task.id).where(Task.parent_task_id == task.id).limit(1)).first()
+    routing: manager_rules.Routing | None = None
+    if not has_children:
+        # An AI pick made in the chat first; then the keywords; then (Ollama only) a fresh AI pick.
+        routing = manager_rules.stored_routing(db, task) or manager_rules.route(db, task)
+        if routing.row is None:
+            picked, _note = manager_rules.ai_route(db, manager_rules.request_text(task))
+            routing = picked or routing
+        if routing.row is None:
+            # DEV-ROUTE-01: never FAILED just because nothing matched — the Central Manager keeps it.
+            _hold_as_general(db, task, routing.reason)
+            return
     if not move_task(db, task, RUNNING):
         return
     _set_runtime(db, manager.id, "working")
     db.commit()
 
-    has_children = db.execute(select(Task.id).where(Task.parent_task_id == task.id).limit(1)).first()
-    if has_children:  # routed before a restart: do not delegate twice, just wait for the children
+    if has_children or routing is None:  # routed before a restart: do not delegate twice, just wait
         settle_agent(db, manager.id)
         db.commit()
-        return
-    routing = manager_rules.route(db, task)
-    if routing.row is None:
-        _fail(db, task, routing.reason or "The request could not be routed.")
         return
     # Delegation is a tool call like any other: checked against the manager's own tools and
     # permissions, and written to the audit log.
@@ -465,7 +486,8 @@ def _daily_report(db: Session, task: Task) -> None:
     def count(*conditions: Any) -> int:
         return db.execute(select(func.count()).select_from(Task).where(*conditions)).scalar_one()
 
-    requests = (Task.parent_task_id.is_(None), Task.kind.in_(("request", SCHEDULED, DIRECT)), *today)
+    # (held reminder / general tasks are the Chairman's requests too — DEV-ROUTE-01)
+    requests = (Task.parent_task_id.is_(None), Task.kind.in_(("request", SCHEDULED, DIRECT, *manager_rules.HELD_KINDS)), *today)
     by_status = dict(db.execute(select(Task.status, func.count()).where(*requests).group_by(Task.status)).all())
     total = sum(by_status.values())
     failed_titles = db.execute(select(Task.id, Task.title).where(*requests, Task.status == FAILED).order_by(Task.id).limit(5)).all()
@@ -531,7 +553,10 @@ def _next_step(db: Session) -> tuple[str, Task | int] | None:
     if document_id is not None:
         return "extract", document_id
     waiting = db.execute(
-        select(Task).where(Task.status.in_((QUEUED, ASSIGNED))).order_by(_PRIORITY_RANK, Task.id).limit(1)
+        select(Task)
+        .where(Task.status.in_((QUEUED, ASSIGNED)), Task.kind.notin_(manager_rules.HELD_KINDS))  # held: never run
+        .order_by(_PRIORITY_RANK, Task.id)
+        .limit(1)
     ).scalar_one_or_none()
     if waiting is None:
         return None

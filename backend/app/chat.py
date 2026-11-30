@@ -224,36 +224,92 @@ def _agent_path(db: Session, agent_id: int) -> str:
     return location_of(office, ward, union, upazila).path if office is not None else ""
 
 
+def _held_task(db: Session, manager: Agent, kind: str, title: str, description: str, text: str, username: str, conversation_id: int, output: str) -> Task:
+    """A task the Central Manager keeps open itself (DEV-ROUTE-01): ASSIGNED, never run."""
+    task = Task(
+        title=title,
+        description=description,
+        created_by=username,
+        kind=kind,
+        assigned_agent_id=manager.id,
+        input={"request": text.strip(), "source": "chat", "conversation_id": conversation_id},
+        status="ASSIGNED",
+        output=output,
+    )
+    db.add(task)
+    db.commit()
+    return task
+
+
+_STILL_OPEN = "It stays open — “what tasks are open?” lists it — until you cancel it in the Task Center."
+
+
 def _request_task(db: Session, text: str, username: str, conversation_id: int) -> Answer:
-    """Send a request to the Central Manager — only if its routing finds an agent now."""
+    """Work for the Central Manager (DEV-ROUTE-01). Never refused just because no keyword matched:
+    "remind me …" → a reminder it keeps; a keyword match → routed; else (Ollama on) an AI pick
+    from the real agent list; else a general task it keeps. The reply says which and why."""
     from app import central_manager as manager_rules  # here: it imports app.api, which imports this module
 
     manager = manager_rules.central_manager(db)
     if manager is None:
         return _not_done("The village has no Central Manager.", "Restart the village so it is restored.")
     title, description = _task_title(text)
+    verb = _WORK.search(text)
+    if verb is not None and verb.group(1).lower().startswith("remind"):
+        task = _held_task(
+            db, manager, manager_rules.REMINDER, title, description, text, username, conversation_id,
+            output="Personal reminder, kept by the Central Manager (no routing needed).",
+        )
+        return Answer(
+            f"Task **#{task.id}** was created: a **personal reminder**, kept by the **Central Manager** "
+            f"(reminders need no Upazila or keyword).\n\n{_STILL_OPEN} "
+            "Note: the village does not send you a message at a set time yet — the reminder is the open task.",
+            agent_id=manager.id,
+            task_id=task.id,
+        )
+
     probe = Task(title=title, description=description)  # never added to the session
     routing = manager_rules.route(db, probe)
-    if routing.row is None:
-        return _not_done(
-            routing.reason or "The request could not be routed.",
-            "an active agent for this kind of work (Control Room → Agents), or name one with @Name.",
-        )
+    how = ""
+    if routing.row is not None:
+        keywords = ", ".join((routing.details or {}).get("matched_keywords", []))
+        how = f"routed by keyword ({keywords})"
+    else:
+        picked, note = manager_rules.ai_route(db, text)
+        if picked is not None:
+            routing = picked
+            how = f"{(picked.details or {}).get('method', 'picked by AI')}, because no keyword matched"
+        else:
+            why = routing.reason or "No Upazila or agent was found for it."
+            ai_note = "" if note == "Ollama is not the chat brain" else f" The AI could not pick an agent either ({note})."
+            task = _held_task(
+                db, manager, manager_rules.GENERAL, title, description, text, username, conversation_id,
+                output=f"General task, kept by the Central Manager: no Upazila or agent was found for it. {why}{ai_note}",
+            )
+            return Answer(
+                f"Task **#{task.id}** was created as a **general task, kept by the Central Manager** — no routing "
+                f"keyword matched.{ai_note}\n\n{_STILL_OPEN} To give it to an agent, send it again with @Name.",
+                agent_id=manager.id,
+                task_id=task.id,
+            )
     agent = routing.row[0]
+    request_input: dict[str, object] = {"request": text.strip(), "source": "chat", "conversation_id": conversation_id}
+    if how.startswith("picked by AI"):
+        request_input["routing"] = routing.details  # the worker delegates to this agent, not routing again
     task = Task(
         title=title,
         description=description,
         created_by=username,
         kind="request",
-        input={"request": text.strip(), "source": "chat", "conversation_id": conversation_id},
+        input=request_input,
         status="QUEUED",
     )
     db.add(task)
     db.commit()
     where = (routing.details or {}).get("agent_path") or ""
     return Answer(
-        f"Task **#{task.id}** was created and sent to the Central Manager. By its routing rules it "
-        f"should go to **{agent.display_name}**" + (f" ({where})" if where else "") + ".\n\n"
+        f"Task **#{task.id}** was created and sent to the Central Manager. It goes to "
+        f"**{agent.display_name}**" + (f" ({where})" if where else "") + f" — {how}.\n\n"
         "The card below shows its real status. I will not call it done before the task says so.",
         agent_id=agent.id,
         task_id=task.id,

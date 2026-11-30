@@ -15,6 +15,8 @@ ROUTING_KEYWORDS: dict[str, tuple[str, ...]] = {
         "study", "studying", "exam", "class", "classes", "course", "assignment", "homework", "lecture",
         "tutor", "syllabus", "semester", "academic", "quiz", "revision", "lesson", "school", "university",
         "class routine", "note making",
+        # DEV-ROUTE-01: common study words
+        "lab", "lab report", "report", "nlp", "presentation",
     ),
     "business": (
         "business", "product", "marketing", "brand", "branding", "sales", "customer", "client", "revenue",

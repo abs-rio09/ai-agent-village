@@ -330,7 +330,7 @@ export interface Task {
   assigned_agent: AgentRef | null;
   parent_task_id: number | null;
   depth: number;
-  /** request | delegated | scheduled | daily_report | health_check */
+  /** request | delegated | scheduled | direct | reminder | general (held by the Central Manager) | daily_report | health_check */
   kind?: string;
   priority: TaskPriority;
   input: Record<string, unknown>;

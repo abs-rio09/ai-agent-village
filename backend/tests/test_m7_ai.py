@@ -266,9 +266,11 @@ def test_test_connection_ok_and_errors(api: TestClient, monkeypatch: pytest.Monk
 
 def test_open_questions_go_to_ollama_with_the_last_6_messages(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     conversation = new_chat(api)
-    for number in range(5):  # 10 messages in Demo mode first
-        say(api, conversation["id"], f"question {number}")
     turn_on(api)
+    count = iter(range(100))
+    use(monkeypatch, FakeOllama(lambda request: ndjson(f"answer {next(count)}")))
+    for number in range(5):  # 10 messages answered by Ollama first
+        say(api, conversation["id"], f"question {number}")
     fake = use(monkeypatch, FakeOllama(lambda request: ndjson("Paris is the ", "capital of France.")))
     found, _ = say(api, conversation["id"], "What is the capital of France?")
     assert answer_text(found) == "Paris is the capital of France."
@@ -281,11 +283,32 @@ def test_open_questions_go_to_ollama_with_the_last_6_messages(api: TestClient, m
     assert messages[0]["role"] == "system" and len(messages) == 1 + 6
     # the last 6 of 11: answer 2, question 3, answer 3, question 4, answer 4, the new question
     assert [item["role"] for item in messages[1:]] == ["assistant", "user", "assistant", "user", "assistant", "user"]
+    assert messages[1] == {"role": "assistant", "content": "answer 2"}
     assert messages[2] == {"role": "user", "content": "question 3"}
     assert messages[-1] == {"role": "user", "content": "What is the capital of France?"}
     system = messages[0]["content"]
     assert "Village Assistant" in system and "I don't know" in system and "Bangla" in system
     assert "Ollama" in system and "Do not claim to be Claude" in system
+
+
+def test_rule_and_demo_exchanges_stay_out_of_the_model_history(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """DEV-ROUTE-01: qwen2.5:1.5b copied a fixed rule reply instead of answering, so exchanges answered
+    by rules or by the Demo fallback are not sent; the village facts carry what they changed."""
+    conversation = new_chat(api)
+    say(api, conversation["id"], "question in demo mode")  # Demo reply
+    turn_on(api)
+    fake = use(monkeypatch, FakeOllama(lambda request: ndjson("A real answer.")))
+    say(api, conversation["id"], "What is a cloud?")  # Ollama
+    say(api, conversation["id"], "remind me to submit NLP lab report tomorrow")  # rules → reminder task
+    say(api, conversation["id"], "help")  # rules
+    say(api, conversation["id"], "what tasks are open?")
+    messages = fake.body()["messages"]
+    assert messages[1:] == [
+        {"role": "user", "content": "What is a cloud?"},
+        {"role": "assistant", "content": "A real answer."},
+        {"role": "user", "content": "what tasks are open?"},
+    ]
+    assert "remind me to submit NLP lab report tomorrow — personal reminder, open" in messages[0]["content"]  # in the facts
 
 
 @pytest.mark.parametrize(

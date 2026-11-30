@@ -68,7 +68,9 @@ function RoutingResult({ task }: { task: TaskDetail }) {
             )}{" "}
             ({routing.agent_role}), {routing.agent_path}.{" "}
             <span className="text-mist-400">
-              Chosen among {plural(routing.active_candidates ?? 0, "active agent")} by {routing.method ?? "keyword routing"} — not by an AI model.
+              {routing.method?.startsWith("picked by AI")
+                ? `No keyword matched; ${routing.method} among ${plural(routing.active_candidates ?? 0, "active agent")}.`
+                : `Chosen among ${plural(routing.active_candidates ?? 0, "active agent")} by ${routing.method ?? "keyword routing"} — not by an AI model.`}
             </span>
           </p>
         ))
@@ -77,6 +79,12 @@ function RoutingResult({ task }: { task: TaskDetail }) {
           Created by a schedule and given directly to{" "}
           <strong className="font-semibold text-mist-50">{task.assigned_agent?.display_name ?? "its agent"}</strong>. The Central
           Manager did not route it.
+        </p>
+      ) : task.kind === "reminder" || task.kind === "general" ? (
+        <p className="text-sm text-mist-300">
+          {task.kind === "reminder" ? "A personal reminder" : "A general task"}, kept by the{" "}
+          <strong className="font-semibold text-mist-50">Central Manager</strong> — not routed to an agent. It stays open until you
+          cancel it.
         </p>
       ) : task.kind === "daily_report" ? (
         <p className="text-sm text-mist-300">Created by the “Daily report” schedule. It is counted from the village&apos;s database, not written by an agent.</p>
