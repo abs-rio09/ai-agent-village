@@ -1,10 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatMessage, Conversation, TaskDetail } from "../api";
 import App from "../App";
+import { SIDEBAR_KEY, brainChipText, greeting } from "../pages/Chat";
 import { SessionProvider } from "../session";
 import { AI_DEMO, HEALTH, MockEventSource, STATS, USER, VILLAGE, makeApproval, makeTask, mockFetch, sseResponse } from "./helpers";
 
@@ -64,7 +65,8 @@ describe("chat home", () => {
     expect(screen.getByTestId("strip-approvals")).toHaveTextContent("1");
     const nav = screen.getByRole("navigation", { name: "Village pages" });
     expect(within(nav).getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText(/Demo mode: fixed rules, not an AI model/)).toBeInTheDocument();
+    expect(screen.queryByText(/Demo mode: fixed rules/)).not.toBeInTheDocument(); // the chip says it now (DEV-UI-01)
+    expect(screen.getByTestId("brain-chip")).toHaveTextContent(/^Demo$/);
 
     stats = { ...stats, running_tasks: 0, pending_approvals: 3 };
     act(() => MockEventSource.hint("approvals"));
@@ -244,16 +246,14 @@ describe("chat home", () => {
   });
 
   it("works at phone width: the chat list opens from a button", async () => {
-    window.matchMedia = ((query: string) => ({
-      matches: /max-width:\s*768px/.test(query),
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    })) as unknown as typeof window.matchMedia;
+    vi.stubGlobal("matchMedia", screenOf(390)); // restored after the test (unstubGlobals)
     mockFetch({ ...BASE, "GET /api/chat/conversations": { body: [conversation(1, "Exam plan")] }, "GET /api/chat/conversations/1/messages": { body: [] } });
     const user = renderApp("/");
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Chats" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-layout", "center"); // DEV-UI-01 at 390 px too
+    expect(screen.getByTestId("brain-chip")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /chat list/ })).not.toBeInTheDocument(); // the drawer button instead
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
     await user.click(screen.getByRole("button", { name: "Show chats" }));
     await user.click(within(await screen.findByRole("list", { name: "Chats" })).getByRole("button", { name: "Exam plan" }));
@@ -380,3 +380,154 @@ describe("task cards in the chat", () => {
     expect(screen.queryByTestId("chat-task-card")).not.toBeInTheDocument();
   });
 });
+
+describe("Claude-style chat layout (DEV-UI-01)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal("matchMedia", screenOf(1280));
+  });
+
+  function sendRoutes() {
+    let saved: ChatMessage[] = [];
+    let stream: ReturnType<typeof sseResponse> | null = null;
+    const fetched = mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": () => ({ body: saved.length ? [conversation(1, "hello")] : [] }),
+      "POST /api/chat/conversations": { status: 201, body: conversation(1, "New chat") },
+      "POST /api/chat/conversations/1/messages": (init) => {
+        stream = sseResponse(init?.signal);
+        return { body: null, raw: stream.response };
+      },
+      "GET /api/chat/conversations/1/messages": () => ({ body: saved }),
+    });
+    return {
+      ...fetched,
+      stream: () => stream,
+      save: (rows: ChatMessage[]) => {
+        saved = rows;
+      },
+    };
+  }
+
+  it("greets by the time of day, with the owner's name", () => {
+    expect(greeting(6, "Rio")).toBe("Good morning, Rio");
+    expect(greeting(11, "Rio")).toBe("Good morning, Rio");
+    expect(greeting(12, "Rio")).toBe("Good afternoon, Rio");
+    expect(greeting(17, "Rio")).toBe("Good afternoon, Rio");
+    expect(greeting(18, "Rio")).toBe("Good evening, Rio");
+    expect(greeting(23, " ")).toBe("Good evening");
+    expect(brainChipText("demo", "qwen2.5:1.5b")).toBe("Demo");
+    expect(brainChipText("ollama", "qwen2.5:1.5b")).toBe("Ollama · qwen2.5:1.5b");
+  });
+
+  it("an empty chat shows the greeting with the input centered; after sending, the input moves to the bottom", async () => {
+    const routes = sendRoutes();
+    const user = renderApp("/");
+    const box = await screen.findByRole("textbox", { name: "Message" });
+
+    const composer = screen.getByTestId("composer");
+    expect(composer).toHaveAttribute("data-layout", "center");
+    expect(composer).toContainElement(box);
+    const empty = within(composer).getByTestId("chat-empty");
+    expect(within(empty).getByRole("heading", { level: 2 })).toHaveTextContent(/^Good (morning|afternoon|evening), Riyan$/);
+    expect(screen.queryByText(/Demo mode: fixed rules/)).not.toBeInTheDocument();
+    // the send button is icon-only, inside the box, and off while the box is empty
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).not.toHaveTextContent(/\S/);
+
+    await user.type(box, "hello{Enter}");
+    await waitFor(() => expect(routes.stream()).not.toBeNull());
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-layout", "bottom");
+    expect(screen.queryByTestId("chat-empty")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box); // same element: not re-created
+    expect(screen.getByTestId("user-message")).toHaveTextContent("hello");
+
+    routes.save([message(1, "user", "hello"), message(2, "assistant", "Hi.")]);
+    act(() => {
+      routes.stream()!.send("token", { text: "Hi." });
+      routes.stream()!.send("done", { message_id: 2, user_message_id: 1, provider: "demo", task_id: null });
+      routes.stream()!.close();
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument());
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-layout", "bottom");
+  });
+
+  it("an opened chat with messages has the input at the bottom", async () => {
+    mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": { body: [conversation(1, "help")] },
+      "GET /api/chat/conversations/1/messages": { body: [message(1, "user", "help"), message(2, "assistant", "Hi.")] },
+    });
+    renderApp("/?c=1");
+    expect(await screen.findByTestId("assistant-message")).toBeInTheDocument();
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-layout", "bottom");
+    expect(screen.queryByTestId("chat-empty")).not.toBeInTheDocument();
+  });
+
+  it("Enter sends; Shift+Enter starts a new line and sends nothing", async () => {
+    const routes = sendRoutes();
+    const user = renderApp("/");
+    const box = await screen.findByRole("textbox", { name: "Message" });
+
+    await user.type(box, "line one{Shift>}{Enter}{/Shift}line two");
+    expect(box).toHaveValue("line one\nline two");
+    expect(routes.callsTo("POST /api/chat/conversations")).toHaveLength(0);
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(routes.stream()).not.toBeNull());
+    expect(routes.callsTo("POST /api/chat/conversations/1/messages")[0]!.json).toEqual({ content: "line one\nline two" });
+    expect(box).toHaveValue("");
+  });
+
+  it("the chat list folds away with a toggle and the choice is remembered", async () => {
+    mockFetch({ ...BASE, "GET /api/chat/conversations": { body: [] } });
+    const user = renderApp("/");
+    await screen.findByRole("textbox", { name: "Message" });
+    expect(screen.getByRole("complementary", { name: "Conversations" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hide chat list" }));
+    expect(screen.queryByRole("complementary", { name: "Conversations" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("closed");
+    expect(screen.getByRole("button", { name: "Show chat list" })).toHaveAttribute("aria-expanded", "false");
+
+    cleanupAndRender();
+    await screen.findByRole("textbox", { name: "Message" });
+    expect(screen.queryByRole("complementary", { name: "Conversations" })).not.toBeInTheDocument(); // remembered
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show chat list" }));
+    expect(screen.getByRole("complementary", { name: "Conversations" })).toBeInTheDocument();
+    expect(window.localStorage.getItem(SIDEBAR_KEY)).toBe("open");
+  });
+
+  it("still works when the browser refuses localStorage", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    mockFetch({ ...BASE, "GET /api/chat/conversations": { body: [] } });
+    const user = renderApp("/");
+    await screen.findByRole("textbox", { name: "Message" });
+    expect(screen.getByRole("complementary", { name: "Conversations" })).toBeInTheDocument(); // default: open
+    await user.click(screen.getByRole("button", { name: "Hide chat list" }));
+    expect(screen.queryByRole("complementary", { name: "Conversations" })).not.toBeInTheDocument();
+  });
+});
+
+/** A matchMedia for a screen this many px wide (only the max-width queries the app uses). */
+function screenOf(width: number) {
+  return ((query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  }) as unknown as typeof window.matchMedia;
+}
+
+function cleanupAndRender() {
+  cleanup();
+  renderApp("/");
+}

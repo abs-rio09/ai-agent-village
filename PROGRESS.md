@@ -20,6 +20,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 | **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built, then **replaced by M7-B** (Gemini removed). |
 | **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
+| **DEV-UI-01** — Claude-style chat home layout (frontend only) | Committed. Checked by the assistant in headless Chromium (1280 px, 390 px). **Owner look pending.** |
 
 `origin/main` follows `main`: everything up to and including DEV-M7-B-FINISH is pushed (the
 commits and the CI run are under "Last session"). GitHub CI runs on every push.
@@ -1574,6 +1575,35 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   M9**; not built.
 - Not checked in a real browser by the assistant: the "Loading…" moment when a page chunk loads.
 
+## DEV-UI-01 — Claude-style chat home layout (2026-11-30, frontend only)
+- Empty chat: "Good morning / afternoon / evening, <chairman name>" (this PC's clock; the name
+  is the village's `chairman_name`, not hard-coded) and the input centered in the page. After
+  the first message (or when a chat with messages is opened) the messages fill the page and the
+  input sits at the bottom. The `<form>` keeps its place in the React tree, so the textarea is
+  not re-created when it moves (tested: same element before and after sending).
+- Input: big rounded box, grows with the text up to 208 px (~8 lines) then scrolls; icon-only
+  Send (arrow) / Stop button inside the box, bottom-right; Enter sends, Shift+Enter = new line.
+- Chip under the input: "Demo" or "Ollama · <model>"; links to `/settings#ai-brain` (the AI brain
+  section now has `id="ai-brain"` and scrolls into view).
+- The "Demo mode: fixed rules…" line is gone from the empty state (the chip says it).
+- "Sidebar collapsible" was read as the chat page's **conversation list** (the Claude-like left
+  panel), desktop only: a toggle in the chat header, remembered in `localStorage`
+  (`village.chat.sidebar`, every access in try/catch). On phones the list stays a drawer
+  ("Show chats"). The Control Room navigation sidebar was not changed.
+- Tests: Vitest **254 passed** (19 files; 6 new in `chat.test.tsx`: greeting/chip text, centered →
+  bottom, opened chat at the bottom, Enter / Shift+Enter, fold + remember, blocked
+  localStorage; 2 old assertions about the removed line now check the chip). The phone-width
+  test now stubs `matchMedia` with `vi.stubGlobal` — before, it replaced it for the rest of the
+  file. `npm run build` OK, no size warning. pytest not re-run (no backend change).
+- Looked at for real (headless Chromium from the playwright-skill, scratch server on port 8041
+  with its own DB — not the live village): desktop 1280×800 and phone 390×844. Empty: greeting
+  and box in the middle; after "help": box at the bottom; 10 lines → box 208 px; page width =
+  viewport (no sideways scroll); folded list stays folded after reload; chip → Settings with
+  the AI brain section in view.
+- The live village serves the new frontend from `frontend/dist` (rebuilt); no restart needed. An
+  installed PWA may show the old page until its update toast is accepted.
+- Not checked: Firefox/Safari, a real phone, the look in the owner's own browser.
+
 ## How to test Ollama (owner)
 Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
 1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
@@ -1706,6 +1736,10 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+DEV-UI-01 (2026-11-30): Claude-style chat home layout, frontend only — see "DEV-UI-01" above.
+Vitest 254 passed, build OK; CI run in the commit after it.
+
+## Session before last (DEV-M7-B-FINISH, 2026-11-30)
 DEV-M7-B-FINISH (2026-11-30). Commits on `main`:
 `d95c588` test (tasks race), `M7-B: replace Gemini with Ollama local brain (D-AI-01 revised)`,
 `chore: owner decisions applied (docs text, code-split, agent name)`, and this PROGRESS cleanup.
@@ -1729,7 +1763,7 @@ CI run **46435874781** on that fix (`d5ebd64`): **all 3 jobs green**.
 - Real Ollama Test connection: **OK, qwen2.5:1.5b, 5.3 s**. Details in "DEV-M7-B".
 - One flaky test fixed (`tasks.test.tsx`, waits for `aria-current`); no assertion removed.
 
-## Session before last
+## Earlier: DEV-M7-A
 DEV-M7-A (2026-11-29): `ci:` fix, D-AI-01 (Gemini), M7-A Gemini brain and a `test:` fix. Pushed;
 CI run 46271299068 green. Superseded by M7-B. Before it, DEV-NIGHT-01 (M6 Chat A–C, committed
 2026-11-29 and **pushed the same day in DEV-PREP-01**, `ec23c1e..3dcd4a3`).

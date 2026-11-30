@@ -142,10 +142,12 @@ describe("chat with the AI brain", () => {
     expect(screen.getAllByTestId("user-message").every((item) => !within(item).queryByTestId("provider-badge"))).toBe(true);
   });
 
-  it("the empty chat says which brain answers", async () => {
+  it("the brain chip under the input says which brain answers and links to Settings → AI brain", async () => {
     mockFetch({ ...BASE, "GET /api/ai/settings": { body: OLLAMA_ON }, "GET /api/chat/conversations": { body: [] } });
     renderApp("/");
-    expect(await screen.findByText(new RegExp(`Open questions are answered by Ollama · ${MODEL.replace(".", "\\.")} \\(local\\)`))).toBeInTheDocument();
+    const chip = await screen.findByTestId("brain-chip");
+    await waitFor(() => expect(chip).toHaveTextContent(`Ollama · ${MODEL}`));
+    expect(chip).toHaveAttribute("href", "/settings#ai-brain");
   });
 
   it("a streamed Ollama answer gets the model badge", async () => {

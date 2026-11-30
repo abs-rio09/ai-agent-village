@@ -2,8 +2,8 @@
 // middle, a small status strip on top. Answers stream from POST …/messages (D-V2-02); the page
 // itself stays live with useLive (D-UI-01), never with its own timer.
 
-import { ListChecks, MessageSquarePlus, PanelLeft, Pencil, Search, SendHorizontal, ShieldCheck, Square, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, BrainCircuit, ListChecks, MessageSquarePlus, PanelLeft, PanelLeftClose, Pencil, Search, ShieldCheck, Square, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { api, errorMessage, type BrainChoice, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
@@ -13,6 +13,7 @@ import { ChatTaskCard } from "../components/ChatTaskCard";
 import { Button, ErrorBanner, cx } from "../components/ui";
 import { useIsMobile } from "../hooks";
 import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
+import { useSession } from "../session";
 
 // ---------------------------------------------------------------- small pieces
 
@@ -256,6 +257,42 @@ interface Pending {
   model: string | null;
 }
 
+// ---------------------------------------------------------------- layout helpers (DEV-UI-01)
+
+/** "Good morning / afternoon / evening" by the hour of this PC's clock. */
+export function greeting(hour: number, name?: string | null): string {
+  const part = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+  const who = name?.trim();
+  return who ? `Good ${part}, ${who}` : `Good ${part}`;
+}
+
+/** The chip under the input: "Demo" or "Ollama · <model>". */
+export function brainChipText(brain: BrainChoice, model: string | null): string {
+  return brain === "ollama" && model ? `Ollama · ${model}` : brain === "ollama" ? "Ollama" : "Demo";
+}
+
+// The conversation list can be folded away (desktop). Remembered per browser; storage may be
+// blocked (private mode, quota), so every access is wrapped.
+export const SIDEBAR_KEY = "village.chat.sidebar";
+
+function readSidebarOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+function writeSidebarOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
+  } catch {
+    // not remembered; the toggle still works for this visit
+  }
+}
+
+const COMPOSER_MAX_PX = 208; // about 8 lines of 15 px text plus padding
+
 // ---------------------------------------------------------------- the page
 
 export default function ChatPage() {
@@ -263,6 +300,10 @@ export default function ChatPage() {
   const activeId = Number(params.get("c")) || null;
   const isMobile = useIsMobile();
   const [listOpen, setListOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
+  const { state: session } = useSession();
+  const ownerName = session.phase === "authed" ? session.village.chairman_name : null;
+  const box = useRef<HTMLTextAreaElement>(null);
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -331,6 +372,21 @@ export default function ChatPage() {
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end" });
   }, [messages, pending?.answer]);
+
+  // The input grows with its text up to ~8 lines, then scrolls.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, COMPOSER_MAX_PX)}px`;
+  }, [text]);
+
+  function toggleSidebar() {
+    setSidebarOpen((now) => {
+      writeSidebarOpen(!now);
+      return !now;
+    });
+  }
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
@@ -434,9 +490,14 @@ export default function ChatPage() {
     />
   );
 
+  // Empty chat (Claude-style home): greeting and input in the middle. Once there is anything to
+  // show, the messages fill the page and the input sits at the bottom. The <form> keeps its place
+  // in the tree either way, so the textarea is not re-created (focus and text survive).
+  const empty = messages.length === 0 && !pending;
+
   return (
     <div className="panel flex h-[calc(100dvh-8rem)] min-h-[24rem] overflow-hidden !p-0 mobile:h-[calc(100dvh-11rem-env(safe-area-inset-bottom))]">
-      {!isMobile && <aside aria-label="Conversations" className="w-64 shrink-0 border-r border-night-700">{list}</aside>}
+      {!isMobile && sidebarOpen && <aside aria-label="Conversations" className="w-64 shrink-0 border-r border-night-700">{list}</aside>}
       {isMobile && listOpen && (
         <div className="fixed inset-0 z-40">
           <button type="button" aria-label="Close chats" tabIndex={-1} className="absolute inset-0 bg-black/60" onClick={() => setListOpen(false)} />
@@ -454,28 +515,30 @@ export default function ChatPage() {
       <section aria-label="Chat" className="flex min-w-0 flex-1 flex-col">
         <StatusStrip />
         <div className="flex items-center gap-2 border-b border-night-700 px-4 py-2">
-          {isMobile && (
+          {isMobile ? (
             <button type="button" aria-label="Show chats" onClick={() => setListOpen(true)} className="grid size-11 place-items-center rounded-lg text-mist-300 hover:bg-night-800">
               <PanelLeft size={18} aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={sidebarOpen ? "Hide chat list" : "Show chat list"}
+              aria-expanded={sidebarOpen}
+              title={sidebarOpen ? "Hide chat list" : "Show chat list"}
+              onClick={toggleSidebar}
+              className="grid size-9 place-items-center rounded-lg text-mist-300 hover:bg-night-800 hover:text-mist-50"
+            >
+              {sidebarOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeft size={18} aria-hidden="true" />}
             </button>
           )}
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-mist-50">{active?.title ?? "New chat"}</h1>
         </div>
 
-        <div className="thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4" aria-live="polite">
+        <div
+          className={cx("thin-scroll space-y-4 overflow-y-auto px-4", empty ? "shrink-0 pt-4" : "min-h-0 flex-1 py-4")}
+          aria-live="polite"
+        >
           {loadError && <ErrorBanner>{loadError}</ErrorBanner>}
-          {activeId === null && !pending && (
-            <div className="mx-auto mt-10 max-w-md text-center">
-              <p className="text-lg font-semibold text-mist-50">Ask the Village Assistant</p>
-              <p className="mt-2 text-sm text-mist-400">
-                {brain === "ollama"
-                  ? `Open questions are answered by ${providerLabel("ollama", brainModel)} on this PC. `
-                  : "Demo mode: fixed rules, not an AI model. "}
-                Try <code className="font-mono text-lantern-200">help</code> or{" "}
-                <code className="font-mono text-lantern-200">status</code>.
-              </p>
-            </div>
-          )}
           {messages.map((message) => (
             <MessageView key={message.id} message={message} />
           ))}
@@ -489,30 +552,74 @@ export default function ChatPage() {
           <div ref={bottom} />
         </div>
 
-        <form onSubmit={(event) => void send(event)} className="flex items-end gap-2 border-t border-night-700 p-3">
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Message</span>
-            <textarea
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={onKeyDown}
-              rows={1}
-              maxLength={8000}
-              placeholder="Message the Village Assistant…"
-              title="Enter sends, Shift+Enter starts a new line"
-              className="max-h-40 min-h-11 w-full resize-y rounded-xl border border-night-600 bg-night-900 px-3 py-2.5 text-[15px] text-mist-50 placeholder:text-mist-500 focus:border-lantern-400 focus:outline-none"
-            />
-          </label>
-          {busy ? (
-            <Button variant="ghost" icon={<Square size={14} aria-hidden="true" />} onClick={stop}>
-              Stop
-            </Button>
-          ) : (
-            <Button type="submit" disabled={!text.trim()} icon={<SendHorizontal size={16} aria-hidden="true" />}>
-              Send
-            </Button>
+        <div
+          data-testid="composer"
+          data-layout={empty ? "center" : "bottom"}
+          className={cx("px-3 sm:px-4", empty ? "flex flex-1 flex-col justify-center pb-[12vh]" : "pb-3 pt-2")}
+        >
+          {empty && (
+            <div data-testid="chat-empty" className="mx-auto mb-6 w-full max-w-2xl text-center">
+              <h2 className="text-2xl font-semibold text-mist-50 sm:text-3xl">{greeting(new Date().getHours(), ownerName)}</h2>
+              <p className="mt-2 text-sm text-mist-400">
+                Ask the Village Assistant. Try <code className="font-mono text-lantern-200">help</code> or{" "}
+                <code className="font-mono text-lantern-200">status</code>.
+              </p>
+            </div>
           )}
-        </form>
+          <form onSubmit={(event) => void send(event)} className="mx-auto w-full max-w-3xl">
+            <div className="relative rounded-2xl border border-night-600 bg-night-900 shadow-lg shadow-black/20 focus-within:border-lantern-400">
+              <label>
+                <span className="sr-only">Message</span>
+                <textarea
+                  ref={box}
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  onKeyDown={onKeyDown}
+                  rows={1}
+                  maxLength={8000}
+                  placeholder="Message the Village Assistant…"
+                  title="Enter sends, Shift+Enter starts a new line"
+                  style={{ maxHeight: COMPOSER_MAX_PX }}
+                  className="thin-scroll block min-h-14 w-full resize-none overflow-y-auto rounded-2xl bg-transparent py-4 pl-4 pr-14 text-[15px] leading-6 text-mist-50 placeholder:text-mist-500 focus:outline-none"
+                />
+              </label>
+              <div className="absolute bottom-2.5 right-2.5">
+                {busy ? (
+                  <button
+                    type="button"
+                    aria-label="Stop"
+                    title="Stop"
+                    onClick={stop}
+                    className="grid size-9 place-items-center rounded-xl border border-night-600 bg-night-800 text-mist-100 hover:bg-night-700"
+                  >
+                    <Square size={14} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    aria-label="Send"
+                    title="Send (Enter)"
+                    disabled={!text.trim()}
+                    className="grid size-9 place-items-center rounded-xl bg-lantern-400 text-night-950 hover:bg-lantern-300 disabled:cursor-not-allowed disabled:bg-night-700 disabled:text-mist-500"
+                  >
+                    <ArrowUp size={18} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
+          <div className="mx-auto mt-2 flex w-full max-w-3xl justify-center">
+            <Link
+              to="/settings#ai-brain"
+              data-testid="brain-chip"
+              title="Which brain answers open questions — change it in Settings → AI brain"
+              className="inline-flex items-center gap-1.5 rounded-full border border-night-600 px-2.5 py-0.5 font-mono text-[11px] text-mist-400 hover:border-night-500 hover:text-mist-100"
+            >
+              <BrainCircuit size={12} aria-hidden="true" />
+              {brainChipText(brain, brainModel)}
+            </Link>
+          </div>
+        </div>
       </section>
 
       {deleting && (

@@ -3,12 +3,19 @@
 // "later" and cannot be chosen. No key is needed, so nothing secret is shown or stored here.
 
 import { BrainCircuit, CircleCheck, CircleX, PlugZap, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 
 import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice, type OllamaModels } from "../api";
 import { Button, ErrorBanner, cx } from "./ui";
 
 export default function AiBrain() {
+  // The chat's brain chip links here (/settings#ai-brain): bring the section into view.
+  const section = useRef<HTMLElement>(null);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#ai-brain") section.current?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -72,7 +79,7 @@ export default function AiBrain() {
   const options = ollama ? Array.from(new Set([ollama.model, ...(models?.models ?? [])])).sort() : [];
   const notPulled = ollama && models && !models.error && !models.models.includes(ollama.model);
   return (
-    <section className="panel space-y-4 p-5" aria-label="AI brain">
+    <section ref={section} id="ai-brain" className="panel scroll-mt-4 space-y-4 p-5" aria-label="AI brain">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold text-mist-50">
           <BrainCircuit size={18} aria-hidden="true" className="text-river-300" />
