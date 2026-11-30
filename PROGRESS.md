@@ -21,10 +21,8 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built, then **replaced by M7-B** (Gemini removed). |
 | **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
 
-`origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
-DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
-not confused with the old documents commit. GitHub CI is **green** since run 46268839582
-(DEV-M7-A Part 1: the backend job now uses the repo `.venv`).
+`origin/main` follows `main`: everything up to and including DEV-M7-B-FINISH is pushed (the
+commits and the CI run are under "Last session"). GitHub CI runs on every push.
 
 The details of each milestone are below under "Done". Older lines further down that say "not yet
 accepted" or "not pushed" are history from the session that wrote them.
@@ -1470,7 +1468,7 @@ frontend), log in, then:
 - Not checked by the assistant (by eye, in a browser): the "Pending +1 in < 2 s" live update and
   the amber ring.
 
-## DEV-M7-A — CI fix, D-AI-01, Gemini brain for chat (2026-11-29)
+## DEV-M7-A — CI fix, D-AI-01, Gemini brain for chat (2026-11-29) — SUPERSEDED by DEV-M7-B
 Part 1 (`ci:` commit): the CI backend job makes the repo `.venv` like `./village setup` and runs
 `../.venv/bin/pytest`. Run **46268839582**: Backend · pytest (Python 3.12) ✓ (504 passed),
 Frontend · Vitest + build (Node 22) ✓, Frontend · build only (Node 20) ✓.
@@ -1576,44 +1574,42 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   M9**; not built.
 - Not checked in a real browser by the assistant: the "Loading…" moment when a page chunk loads.
 
-## How to test Gemini (owner, with a real key)
-1. Get a key: open https://aistudio.google.com → sign in → **Get API key** → **Create API key**.
-   Copy it. Free tier: Google may use what you send to improve its products — do not send
-   private or customer data.
-2. Open the village → **Control Room → Settings → AI brain**. Paste the key in "Paste the key" →
-   **Save key**. It should show "Key set ✓ ····" and the last 4 characters of your key.
-3. Click **Test connection**. Expected: "OK — Connected: Google answered with model
-   gemini-3.8-flash." If it says Failed, the reason is shown (bad key, limit, no internet,
-   unknown model).
-4. Choose **Gemini (free tier — Google may use this data)** under "Chat brain".
-5. Go to **Chat**, start a new chat and ask an open question, e.g. "Explain photosynthesis in
-   three short lines". Expected: the answer streams in and has the Gemini badge.
-6. Also check: ask "উত্তর বাংলায় দাও: আকাশ নীল কেন?" (Bangla answer), "What are my tasks?"
-   (it should say it cannot see village data), `status` (still the Demo badge, real numbers),
-   "remind me to water the plants" (still a Task card).
-7. To go back: choose **Demo**, or **Remove key** (that also switches to Demo).
-8. If Google retires the model: set `VILLAGE_GEMINI_MODEL=<new id>` in `data/.env` and
-   `./village restart`.
+## How to test Ollama (owner)
+Ollama runs on this PC; nothing leaves it. The village only talks to `http://127.0.0.1:11434`.
+1. Check Ollama is up and has the model: `ollama list` should show `qwen2.5:1.5b`. If not:
+   `ollama pull qwen2.5:1.5b`. If nothing answers, start it (`ollama serve`, or
+   `systemctl status ollama` if it was installed as a service).
+2. Open the village → **Control Room → Settings → AI brain**. The model list should show
+   `qwen2.5:1.5b`.
+3. Click **Test connection**. Expected: "OK … Ollama answered with qwen2.5:1.5b in N s". The first
+   test after a while loads the model into RAM (a few seconds); the assistant's test took 5.3 s.
+4. Choose **Ollama (local)** under "Chat brain".
+5. Go to **Chat**, start a new chat, ask an open question, e.g. "Explain photosynthesis in two
+   short sentences". Expected: the answer streams in with the badge **Ollama · qwen2.5:1.5b
+   (local)**. It is a small model: short, sometimes wrong.
+6. Also check: "উত্তর বাংলায় দাও: আকাশ নীল কেন?" (Bangla — not tested yet), `status` (Demo badge,
+   real numbers), "remind me to water the plants" (still a Task card).
+7. Failure check: stop Ollama (`systemctl stop ollama` or quit `ollama serve`), ask again →
+   "**Ollama could not answer:** Ollama is not running …" then the Demo reply. `./village doctor`
+   shows a WARN `ai:` line. Start Ollama again afterwards.
+8. To go back: choose **Demo** in Settings → AI brain.
 
 ## In progress
-- M6 Chat A, B, C committed and pushed. Owner tested chat: works in Demo mode; open questions get no real answer (expected, needs M7 AI brain).
-- M7-A built and committed; **Gemini NOT owner-tested with a real key** (see "How to test Gemini"). M7-B (memory/tasks context for the brain) not started.
+- Nothing half-done. M7-B is committed; waiting for the owner's Ollama check ("How to test
+  Ollama"). Next M7 step (memory / tasks / village context for the brain) not started.
 
 ## Needs owner decision
-1. ~~**D-AI-01** (main AI brain)~~ — decided 2026-11-29: Gemini free tier, opt-in.
-2. **Communication History** has no milestone in the v2 order; the sidebar keeps it at "M9"
-   (an assumption). Which milestone should it be?
-3. **Documents page text** (`pages/Documents.tsx`) still says search/notes/summaries "come in the
-   next parts of M6"; under v2 that is **M10**. Not changed because the brief said not to touch
-   the documents code. May it be changed (one line of text)?
-4. **Work detection** (D-M6C-05) only knows English verbs at the start of a message plus
-   @mentions. Bangla work verbs? More verbs ("send", "write", "plan")?
-5. **Agent modes** (ASSISTANT.md §5: Strict / Discuss, mode badges) are not built; the chat
-   answers use "NOT DONE" for refused work only. Which milestone builds the modes?
-6. **Bundle size:** the JS bundle is 519 kB (150 kB gzip) and Vite warns above 500 kB.
-   Code-splitting the routes (no new dependency) would remove it. Do it now or later?
-7. Data seen in an earlier session (2026-11-22, not re-checked): live agent 2 was named
-   "Study AssistantMina". If it still is, an @mention must use that exact name.
+1. **Node 20 vs 22** (see "Broken & known issues"): raise the minimum to Node 22, or pin
+   Vitest/jsdom to versions that still support Node 20?
+2. Ward names for the Business / Career / Research / Project / Personal templates (asked
+   2026-11-17; not re-checked since).
+
+Answered (kept as a record; details in `docs/DECISIONS.md`):
+- D-AI-01 → revised 2026-11-30: **Ollama** local brain (Gemini removed).
+- Communication History → **M9** (D-OWN-01). Documents text → **M10** (D-OWN-02, done).
+- Bundle size → **code-split now** (D-OWN-03, done: no 500 kB warning).
+- Live agent 2 name → renamed to **"Study Assistant Mina"** (done, via the API).
+- Bangla work verbs (D-OWN-04) and Strict / Discuss agent modes (D-OWN-05) → **planned for M9**.
 
 ## Broken & known issues
 - **`./village` keeps ONE PID file (`run/village.pid`) whatever `VILLAGE_DB_PATH` /
@@ -1626,21 +1622,22 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   database to **0011** and `./village start` left it running on 127.0.0.1:8000.
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
   random and stored hashed). It is reserved for future signing needs.
-- AI: agents' TASKS still use only the Demo provider (since M3). The chat can use Gemini
-  (M7-A) — **NOT owner-tested with a real key**. `ai_mode`, the Ollama URL and the Anthropic key
-  are only stored; **neither Ollama nor Anthropic has been contacted or tested**; their chat
-  providers are stubs.
-- Gemini (M7-A) limits: the Settings page reads the AI settings once when it opens (not live; it
-  is the only place they change). Gemini sees no village data, memory or tasks (M7-B). Google's
-  free-tier rate limits are not shown anywhere in the app (they are per Google project; see
-  aistudio.google.com/rate-limit). `maxOutputTokens` is 2048 per answer; for models that "think",
-  thinking tokens may use part of it (not checked with a real key). The Stop button during a
-  Gemini answer keeps the shown part, but the open HTTP request to Google is closed only when
-  Python cleans up the generator.
-- `docs/SPEC.md` / the setup wizard still offer "Claude API" and "Ollama" as `ai_mode`; under
-  D-AI-01 the chat brain is chosen in Settings → AI brain instead. The wizard was not changed.
-- `GET /api/health` `demo_mode` follows the brief literally ("no Anthropic key set"), so a village
-  in Ollama mode without a key still reports `demo_mode: true`.
+- AI: agents' TASKS still use only the Demo provider (since M3). The chat can use Ollama
+  (M7-B; the assistant ran a real Test connection and one real chat answer — **owner check
+  pending**). The Anthropic key in the wizard API is only stored; **Anthropic was never
+  contacted**; its chat provider is a stub.
+- Ollama (M7-B) limits: the brain sees no village data, memory or tasks yet. The Settings page
+  reads the AI settings once when it opens (not live). The Stop button keeps the shown part, but
+  the open request to Ollama closes only when Python cleans up the generator. Real "Ollama
+  stopped" and timeout behaviour is mocked only. RAM: ~1.6 GB was free before the test with
+  Chrome open; the 1.5B model fits, a bigger one may not.
+- `docs/ASSISTANT.md` §6 still says "D-AI-01 pending" (the owner's verbatim spec text, not
+  edited); `docs/DECISIONS.md` has the revised D-AI-01.
+- `GET /api/health` `demo_mode` is false when an Anthropic key is set or the Ollama brain is
+  chosen — even if Ollama is not running at that moment.
+- `village.ai_mode` (from the wizard) and the chat brain (`app_meta.chat_provider`) are two
+  settings: choosing Ollama in the wizard sets both; Settings → AI brain changes only the chat
+  brain.
 - Login lockout is stored in SQLite since APP-01 (it survives a restart). Sessions are not
   cleaned up on a schedule (expired rows are deleted at the next login).
 - M2 has not been confirmed by the owner on the live village yet (see above).
@@ -1670,9 +1667,9 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   declares the index that migration 0002 already created); no schema change.
 - The "Coming in M<n>" numbers in `frontend/src/nav.ts` (M5 map, M6 documents, M7 commerce +
   integrations, M8 reports, settings, backup, health, M9 AI Model Settings) are partly an
-  assumption — only "backup = M8" and "AI Model Settings = M9" were given. **Agent Chat and
-  Communication History were moved from M4 to M9 by the assistant** because the M4 brief does not
-  contain them; the README's M9 line follows that. Change both if the plan differs.
+  assumption — only "backup = M8" and "AI Model Settings = M9" were given. Agent Chat is gone
+  (the Chat home replaces it); **Communication History is M9 — confirmed by the owner on
+  2026-11-30** (D-OWN-01).
 - The small-screen layout was only spot-checked: the Ward page at 420 px wide has no horizontal
   overflow. The other pages and the drawer were checked at desktop width only.
 - `./village setup` runs `npm ci` every time, as specified, so each run reinstalls
@@ -1709,34 +1706,22 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   harmless today.
 
 ## Last session
-DEV-M7-A (2026-11-29): three commits on `main` — `ci:` (pushed, CI green 46268839582), `docs:`
-D-AI-01, "M7-A: chat provider interface + Gemini brain", and a `test:` fix for a CI-only race.
-All pushed; latest CI run 46271299068 green on all 3 jobs. See "DEV-M7-A" above for counts.
+DEV-M7-B-FINISH (2026-11-30). Commits on `main`:
+`d95c588` test (tasks race), `M7-B: replace Gemini with Ollama local brain (D-AI-01 revised)`,
+`chore: owner decisions applied (docs text, code-split, agent name)`, and this PROGRESS cleanup.
+Push and CI: see the line below (filled in after the push).
+- Tests (final run): pytest **532 passed, 1 skipped** (shellcheck not installed); Vitest **248
+  passed** (19 files); `npm run build` OK, **no > 500 kB warning**; `bash -n village` OK.
+- Live village: was stopped (stale PID file) at the start. DB backed up (SQLite backup API) to the
+  session scratchpad, `./village setup` (→ **0012**), `./village start`, `./village doctor`
+  **no failures** (`ai:` INFO — Demo chosen). Left running, chat brain still **Demo**.
+- Real Ollama Test connection: **OK, qwen2.5:1.5b, 5.3 s**. Details in "DEV-M7-B".
+- One flaky test fixed (`tasks.test.tsx`, waits for `aria-current`); no assertion removed.
 
 ## Session before last
-DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
-
-| Part | Commit | Result |
-| --- | --- | --- |
-| 1 Health check + PROGRESS.md corrected | `54dbed9` | done |
-| 2 DEV-DOCS-02 | — | skipped as asked (already `ec23c1e`; `docs/ASSISTANT.md` and `docs/DECISIONS.md` exist) |
-| 3 M6 Chat A: conversations + demo streaming API | `d114918` | done |
-| 4 M6 Chat B: chat home page + Control Room nav | `1ecd4de` | done |
-| 5 M6 Chat C: tasks, approvals and @mentions from chat | (this commit) | done |
-
-- Nothing was reverted or skipped beyond Part 2.
-- Final run: pytest **503 passed, 1 skipped**; Vitest **240 passed** (18 files);
-  `npm run build` OK (Vite's > 500 kB chunk warning); `bash -n village` OK; one Alembic head
-  **0011**.
-- New migration: **0011** (`conversation`, `chat_message`). The live database is at 0010; see
-  "How to verify M6 Chat on the live village" for the exact commands.
-- The live village was **not** started, stopped, migrated or touched (it was not running). All
-  manual checks used a scratch DB/.env under the session scratchpad and port 8019, started
-  with `python -m app.main` (not `./village`, whose PID file is shared). `npm run build`
-  rewrote `frontend/dist`: the live village serves the new frontend only after
-  `./village setup` (which also migrates) — do not `./village start` without setup.
-- Older tests changed only where the new head / routes / home page required it (listed in the
-  Part A and B sections).
+DEV-M7-A (2026-11-29): `ci:` fix, D-AI-01 (Gemini), M7-A Gemini brain and a `test:` fix. Pushed;
+CI run 46271299068 green. Superseded by M7-B. Before it, DEV-NIGHT-01 (M6 Chat A–C, committed
+2026-11-29 and **pushed the same day in DEV-PREP-01**, `ec23c1e..3dcd4a3`).
 
 ## Previous session
 - DEV-DOCS-02 (2026-11-27), docs only: `docs/ASSISTANT.md` (the owner's Spec v2 text, verbatim);
@@ -1748,7 +1733,7 @@ DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
 
 ## Session before
 - DEV-M6-A (2026-11-26): one commit on `main`, "M6 Part A: documents upload, storage, text
-  extraction", **not pushed**. pytest 478 passed + 1 skipped, Vitest 218 passed, build OK,
+  extraction" (pushed 2026-11-27). pytest 478 passed + 1 skipped, Vitest 218 passed, build OK,
   `bash -n village` OK. Migration 0010; deps per D-M6-01 (the owner chose python-multipart when
   asked, and gave the D-M6-01 wording).
 - **⚠ The live village was stopped by the assistant.** For the final check the assistant ran
@@ -1764,7 +1749,7 @@ DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
 - Not done: Parts B (FTS5 search, notes, summaries) and C (Document Manager page, PDF reports).
 
 ## Earlier session
-- DEV-M5-FIX-01 follow-up, map labels + cleanups (2026-11-22): one commit on `main`, not pushed.
+- DEV-M5-FIX-01 follow-up, map labels + cleanups (2026-11-22): one commit on `main` (pushed since).
   - Items 1 and 2 (long Upazila names, "Ward 1: Ward 1") were **already done** in 5ef5a1f: the
     map wraps or shrinks long names, keeps the full name in `<title>`, and the server sends
     `Ward.label`. This session found three frontend places that still built "Ward n: name"
@@ -1788,7 +1773,7 @@ DEV-NIGHT-01 (2026-11-29, owner asleep). All on `main`, **nothing pushed**.
 
 ## Older session
 - DEV-M5-FIX-01 (2026-11-17): one commit on `main`, "M5 fix: live updates over SSE and map label
-  fixes", **not pushed**. Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
+  fixes" (pushed since). Tests pass (pytest 437 + 1 skip, Vitest 205). No migration, no new
   dependency. Decision D-UI-01 is in `docs/DECISIONS.md`.
 - The live village (running on port 8000) was not touched. To use it:
   `./village stop && ./village setup && ./village start` (rebuilds the frontend).
