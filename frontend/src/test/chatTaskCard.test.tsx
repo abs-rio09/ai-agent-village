@@ -54,10 +54,28 @@ describe("Chat task card — reminders (DEV-TASK-02)", () => {
     expect(callsTo("POST /api/tasks/4/done")).toHaveLength(1);
   });
 
-  it("an agent's task gets no Done button", async () => {
-    mockFetch({ "GET /api/tasks/4": { body: { ...held(), kind: "request", status: "RUNNING" } } });
-    renderCard();
+  it("an agent's task gets no Done button, but can be cancelled (DEV-UX-01)", async () => {
+    const running = { ...held(), kind: "request", status: "RUNNING" as const };
+    const routes: Parameters<typeof mockFetch>[0] = {
+      "GET /api/tasks/4": { body: running },
+      "POST /api/tasks/4/cancel": () => {
+        routes["GET /api/tasks/4"] = { body: { ...running, status: "CANCELLED" } };
+        return { body: {} };
+      },
+    };
+    const { callsTo } = mockFetch(routes);
+    const user = renderCard();
     await screen.findByText("remind me to stretch in 1 minute");
     expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument());
+    expect(callsTo("POST /api/tasks/4/cancel")).toHaveLength(1);
+  });
+
+  it("a finished task has no buttons", async () => {
+    mockFetch({ "GET /api/tasks/4": { body: { ...held(), status: "SUCCEEDED" } } });
+    renderCard();
+    await screen.findByText("remind me to stretch in 1 minute");
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 });

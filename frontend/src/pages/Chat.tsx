@@ -247,7 +247,18 @@ function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content
         <ProviderBadge provider={message.provider} model={message.model} />
         {message.streaming && <span className="text-[11px] text-mist-500">writing…</span>}
       </div>
-      <Markdown text={message.content} />
+      {message.streaming && !message.content ? (
+        <p data-testid="thinking" role="status" className="flex items-center gap-2 text-sm text-mist-400">
+          <span className="flex gap-1" aria-hidden="true">
+            <span className="size-1.5 animate-bounce rounded-full bg-lantern-300 [animation-delay:-0.3s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-lantern-300 [animation-delay:-0.15s]" />
+            <span className="size-1.5 animate-bounce rounded-full bg-lantern-300" />
+          </span>
+          thinking…
+        </p>
+      ) : (
+        <Markdown text={message.content} />
+      )}
       {message.task_id !== null && <ChatTaskCard taskId={message.task_id} />}
     </div>
   );
@@ -295,6 +306,15 @@ function writeSidebarOpen(open: boolean): void {
 }
 
 const COMPOSER_MAX_PX = 208; // about 8 lines of 15 px text plus padding
+
+// DEV-UX-01: suggestions on the empty chat. `send` chips ask at once; a `fill` chip puts a
+// template in the input with the cursor at `cursor`, for the owner to finish.
+export const SUGGESTIONS: readonly { label: string; text: string; cursor?: number }[] = [
+  { label: "What tasks are open?", text: "What tasks are open?" },
+  { label: "remind me to … tomorrow at 9am", text: "remind me to  tomorrow at 9am", cursor: "remind me to ".length },
+  { label: "status", text: "status" },
+  { label: "help", text: "help" },
+];
 
 // ---------------------------------------------------------------- the page
 
@@ -392,9 +412,21 @@ export default function ChatPage() {
     });
   }
 
-  async function send(event?: FormEvent) {
+  function suggest(chip: (typeof SUGGESTIONS)[number]) {
+    if (chip.cursor === undefined) {
+      void send(undefined, chip.text);
+      return;
+    }
+    setText(chip.text);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(chip.cursor!, chip.cursor!);
+    });
+  }
+
+  async function send(event?: FormEvent, chosen?: string) {
     event?.preventDefault();
-    const content = text.trim();
+    const content = (chosen ?? text).trim();
     if (!content || busy) return;
     let id = activeId;
     try {
@@ -411,7 +443,7 @@ export default function ChatPage() {
     streaming.current = controller;
     setBusy(true);
     setNotice(null);
-    setText("");
+    if (chosen === undefined) setText("");
     setPending({ user: content, answer: "", provider: null, model: null });
     let failure: string | null = null;
     try {
@@ -564,10 +596,7 @@ export default function ChatPage() {
           {empty && (
             <div data-testid="chat-empty" className="mx-auto mb-6 w-full max-w-2xl text-center">
               <h2 className="text-2xl font-semibold text-mist-50 sm:text-3xl">{greeting(new Date().getHours(), ownerName)}</h2>
-              <p className="mt-2 text-sm text-mist-400">
-                Ask the Village Assistant. Try <code className="font-mono text-lantern-200">help</code> or{" "}
-                <code className="font-mono text-lantern-200">status</code>.
-              </p>
+              <p className="mt-2 text-sm text-mist-400">Ask the Village Assistant, or start with one of these.</p>
             </div>
           )}
           <form onSubmit={(event) => void send(event)} className="mx-auto w-full max-w-3xl">
@@ -612,6 +641,21 @@ export default function ChatPage() {
               </div>
             </div>
           </form>
+          {empty && (
+            <div data-testid="suggestions" className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap justify-center gap-2">
+              {SUGGESTIONS.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => suggest(chip)}
+                  className="min-h-9 rounded-full border border-night-600 bg-night-900 px-3 py-1 text-sm text-mist-200 hover:border-lantern-400 hover:text-mist-50 disabled:opacity-50"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mx-auto mt-2 flex w-full max-w-3xl justify-center">
             <Link
               to="/settings#ai-brain"

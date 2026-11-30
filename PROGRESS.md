@@ -1805,7 +1805,13 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   was 1801 real prompt tokens (no room left for the answer); fitted, 1256 real tokens (estimate
   1435, so the estimate errs on the safe side). Side finding for DEV-QA-01: in that synthetic test
   the model answered "There are no open tasks." although the facts listed 10. pytest 620 passed +
-  1 skipped, Vitest 274 passed, build OK.
+  1 skipped, Vitest 274 passed, build OK. Commit `5cc7289`, CI run **46496548668**: all 3 jobs green.
+- **DEV-UX-01 — easier start.** Empty chat: 4 suggestion chips ("What tasks are open?", "status",
+  "help" send at once; "remind me to … tomorrow at 9am" fills the input with the cursor where the
+  task goes). The assistant's bubble shows animated "thinking…" until the first word arrives. Chat
+  task cards: **Cancel** for any open task, **Done** for held tasks (Snooze for fired reminders).
+  `help` now mentions reminder times. Frontend + help text only; **not checked in a browser**.
+  pytest 620 passed + 1 skipped, Vitest 277 passed, build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01

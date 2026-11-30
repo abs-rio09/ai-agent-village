@@ -613,3 +613,47 @@ describe("the \"Cannot reach the Village server\" banner (DEV-UI-02)", () => {
     expect(screen.getByText("the chat list broke")).toBeInTheDocument();
   });
 });
+
+describe("easier start (DEV-UX-01)", () => {
+  it("the empty chat offers four suggestions; a question chip asks at once and shows thinking… until the first word", async () => {
+    let stream: ReturnType<typeof sseResponse> | null = null;
+    const { callsTo } = mockFetch({
+      ...BASE,
+      "GET /api/chat/conversations": { body: [] },
+      "POST /api/chat/conversations": { status: 201, body: conversation(1, "New chat") },
+      "POST /api/chat/conversations/1/messages": (init) => {
+        stream = sseResponse(init?.signal);
+        return { body: null, raw: stream.response };
+      },
+      "GET /api/chat/conversations/1/messages": { body: [] },
+    });
+    const user = renderApp("/");
+    const chips = await screen.findByTestId("suggestions");
+    expect(within(chips).getAllByRole("button").map((chip) => chip.textContent)).toEqual([
+      "What tasks are open?",
+      "remind me to … tomorrow at 9am",
+      "status",
+      "help",
+    ]);
+    await user.click(within(chips).getByRole("button", { name: "What tasks are open?" }));
+    await waitFor(() => expect(stream).not.toBeNull());
+    expect(callsTo("POST /api/chat/conversations/1/messages")[0]!.json).toEqual({ content: "What tasks are open?" });
+    expect(screen.getByTestId("thinking")).toHaveTextContent("thinking…");
+    expect(screen.queryByTestId("suggestions")).not.toBeInTheDocument(); // the chat is no longer empty
+
+    act(() => stream!.send("token", { text: "There are " }));
+    await waitFor(() => expect(screen.queryByTestId("thinking")).not.toBeInTheDocument());
+    expect(screen.getByTestId("assistant-message")).toHaveTextContent("There are");
+  });
+
+  it("the reminder chip fills the input for the owner to finish, it does not send", async () => {
+    const { callsTo } = mockFetch({ ...BASE, "GET /api/chat/conversations": { body: [] } });
+    const user = renderApp("/");
+    await user.click(await screen.findByRole("button", { name: "remind me to … tomorrow at 9am" }));
+    const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    expect(box.value).toBe("remind me to  tomorrow at 9am");
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box.selectionStart).toBe("remind me to ".length);
+    expect(callsTo("POST /api/chat/conversations")).toHaveLength(0);
+  });
+});

@@ -58,14 +58,17 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
             "- `status` — open tasks and pending approvals, counted from the village database.\n"
             "- `help` — this list.\n"
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
-            "work: it becomes a real Task.\n\n"
+            "work: it becomes a real Task.\n"
+            "- Add a time to a reminder — “tomorrow at 9am”, “in 2 hours”, “on Friday at 5pm” — and it "
+            "alerts you then.\n\n"
             "The model can read your open tasks, agents and schedules (read-only)."
         )
     return (
         "**Village Assistant — Demo mode.** I am a set of fixed rules, not an AI model: I can only "
         "do what is listed here.\n\n"
         "- `status` — open tasks and pending approvals, counted from the village database.\n"
-        "- `help` — this list.\n\n"
+        "- `help` — this list.\n"
+        "- *remind me to … tomorrow at 9am* (or “in 2 hours”) — a reminder that alerts you at that time.\n\n"
         "Open questions get no real answer in Demo mode. A real AI brain comes in M7."
     )
 

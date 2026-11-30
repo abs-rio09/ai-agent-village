@@ -8,7 +8,7 @@ import { Link } from "react-router";
 
 import { api, errorMessage, isHeldOpen, type Approval, type TaskDetail } from "../api";
 import { useLive } from "../live";
-import { TaskStatusBadge, formatTime } from "./agents";
+import { TaskStatusBadge, formatTime, isActiveStatus } from "./agents";
 import { Button } from "./ui";
 
 /** Who works on the task: the agent(s) the Central Manager delegated to, else its own agent. */
@@ -26,7 +26,7 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
-  const [acting, setActing] = useState<"done" | "snooze" | null>(null);
+  const [acting, setActing] = useState<"done" | "snooze" | "cancel" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -56,11 +56,11 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
     }
   }
 
-  async function act(action: "done" | "snooze") {
+  async function act(action: "done" | "snooze" | "cancel") {
     setActing(action);
     setError(null);
     try {
-      await (action === "done" ? api.markTaskDone(taskId) : api.snoozeTask(taskId, 10));
+      await (action === "done" ? api.markTaskDone(taskId) : action === "snooze" ? api.snoozeTask(taskId, 10) : api.cancelTask(taskId));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -91,16 +91,21 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
               Due: <span className="text-mist-200">{formatTime(task.due_at)}</span>
             </p>
           )}
-          {isHeldOpen(task) && (
-            <div className="mt-2 flex gap-2">
-              <Button size="sm" busy={acting === "done"} disabled={acting !== null} onClick={() => void act("done")}>
-                Done
-              </Button>
-              {task.kind === "reminder" && task.reminded_at && (
+          {isActiveStatus(task.status) && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {isHeldOpen(task) && (
+                <Button size="sm" busy={acting === "done"} disabled={acting !== null} onClick={() => void act("done")}>
+                  Done
+                </Button>
+              )}
+              {isHeldOpen(task) && task.kind === "reminder" && task.reminded_at && (
                 <Button size="sm" variant="ghost" busy={acting === "snooze"} disabled={acting !== null} onClick={() => void act("snooze")}>
                   Snooze 10 min
                 </Button>
               )}
+              <Button size="sm" variant="ghost" busy={acting === "cancel"} disabled={acting !== null} onClick={() => void act("cancel")}>
+                Cancel
+              </Button>
             </div>
           )}
           {task.status === "FAILED" && task.error && <p className="mt-1 text-xs text-clay-300">{task.error}</p>}
