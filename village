@@ -546,6 +546,13 @@ cmd_doctor() {
     report FAIL "scheduler: cannot check (run ./village setup)"
   fi
 
+  # chat brain: Ollama reachable + model present (WARN only — Demo answers when it is not)
+  if ((deps_ok)) && aicheck="$(cd "$BACKEND" && "$PY" -m app.aicheck 2>/dev/null)" && [[ "$aicheck" == *$'\t'* ]]; then
+    report "${aicheck%%$'\t'*}" "${aicheck#*$'\t'}"
+  else
+    report WARN "ai: cannot check the chat brain (run ./village setup)"
+  fi
+
   # memory
   avail_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
   if [[ -z "$avail_kb" ]]; then

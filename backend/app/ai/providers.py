@@ -15,7 +15,7 @@ from typing import Literal
 # Characters per piece when a fixed text is streamed (the Demo answers).
 CHUNK_CHARS = 12
 
-ErrorKind = Literal["rate_limit", "offline", "timeout", "bad_key", "bad_model", "unavailable", "blocked", "empty", "refused"]
+ErrorKind = Literal["not_running", "model_missing", "timeout", "unavailable", "empty", "refused"]
 
 
 @dataclass(frozen=True)
@@ -35,14 +35,15 @@ class ProviderError(Exception):
 
 
 class ChatProvider(ABC):
-    name: str  # stored in chat_message.provider: "demo", "gemini", …
+    name: str  # stored in chat_message.provider: "demo", "ollama", …
     label: str  # shown on the badge
     enabled: bool = True  # False: a stub that cannot be chosen yet
     tested: bool = False  # True only when it was tested with real credentials
+    model: str | None = None  # stored in chat_message.model (shown on the badge)
 
     @abstractmethod
     def is_configured(self) -> bool:
-        """True when the provider can answer right now (for example: its key is set)."""
+        """True when the provider can be asked now (for example: its key is set)."""
 
     @abstractmethod
     def stream(self, system: str, history: Sequence[ChatTurn]) -> AsyncIterator[str]:
@@ -90,14 +91,8 @@ class _NotBuilt(ChatProvider):
 
 
 class ClaudeProvider(_NotBuilt):
-    """Claude API (D-AI-01: later, through this same interface). Stub — not enabled, not tested."""
+    """Claude API (D-AI-01: kept for later, through this same interface). Stub — not enabled,
+    not tested, not selectable."""
 
     name = "anthropic"
     label = "Claude API"
-
-
-class OllamaProvider(_NotBuilt):
-    """A local model through Ollama (D-AI-01: later). Stub — not enabled, not tested."""
-
-    name = "ollama"
-    label = "Local model (Ollama)"

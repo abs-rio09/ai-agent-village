@@ -14,11 +14,12 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-APP-01** — installable app (PWA) + Tailscale | Built. **Partly NOT owner-tested** (real Chrome install, Android, Tailscale). |
 | **DEV-DOCS-01** — README, screenshots, license, CI | Done. |
 | **7c525ab "M6 Part A: documents"** | Stays as is. Under v2 (D-V2-01) it counts as **M10 Part A**. Not reverted; Parts B/C not started. |
-| **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04. D-AI-01 decided 2026-11-29 (Gemini free tier, opt-in). |
+| **DEV-DOCS-02** — v2 chat-first spec (ec23c1e) | Done: `docs/ASSISTANT.md`, D-V2-01..04. D-AI-01 revised 2026-11-30: Ollama (local), opt-in. |
 | **M6 Chat A** — conversations + Demo streaming API | Committed and pushed. Migration **0011**. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat B** — chat home page + Control Room nav | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
 | **M6 Chat C** — tasks, approvals and @mentions from chat | Committed and pushed. Owner tested chat in Demo mode (2026-11-29). |
-| **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built and committed. **Gemini NOT owner-tested with a real key** (mocked HTTP + one fake-key call only). |
+| **M7-A** — chat provider interface + Gemini brain (DEV-M7-A) | Built, then **replaced by M7-B** (Gemini removed). |
+| **M7-B** — Ollama local brain (DEV-M7-B, D-AI-01 revised) | Committed. Migration **0012**. Real Test connection by the assistant: **OK, qwen2.5:1.5b, 5.3 s**. **Owner check pending** (see "How to test Ollama"). |
 
 `origin/main` = `3dcd4a3` (pushed in DEV-PREP-01, 2026-11-29): M6 Chat A–C are on GitHub. The
 DEV-PREP-01 docs commit is pushed after it. New chat work is committed as **"M6 Chat …"** so it is
@@ -36,7 +37,7 @@ replaced by this order. Nothing below is built unless it says so.
 | --- | --- | --- |
 | M1–M5 | Foundation, Organization, Agents & Tasks, Control, Dashboard & Map | **Accepted by the owner** (see "Done") |
 | **M6** | Chat Home: chat as the home page, existing pages under "Control Room" | Parts A, B, C pushed; owner tested chat in Demo mode (open questions need M7) |
-| **M7** | AI Brain: provider interface (Demo / Gemini; Claude API and Ollama later) — D-AI-01 | **Part A built** (Gemini NOT owner-tested with a real key); Part B (memory/tasks context) not started |
+| **M7** | AI Brain: provider interface (Demo / Ollama local; Claude API later) — D-AI-01 revised | Part A (interface) + Part B (Ollama brain) built; owner check of Ollama pending. Memory/tasks context for the brain not started |
 | **M8** | Voice: push-to-talk, local speech-to-text, browser text-to-speech | Not started |
 | **M9** | Suggestions: inbox, daily brief, feedback, "remember this" | Not started |
 | **M10** | Documents (**moved from the old M6**) | Part A (upload, storage, text extraction) built as DEV-M6-A; search, notes, summaries, Document Manager, PDF reports not started |
@@ -1520,6 +1521,42 @@ Part 3 — M7-A:
   scratch `.env`, not in its DB or log.
 - **NOT done / NOT tested:** Gemini with a real key (no answer from Gemini was ever seen); real
   429 / timeout behaviour (mocked only); Bangla answers; how the persona behaves in practice.
+
+## DEV-M7-B — Gemini out, Ollama in (D-AI-01 revised, 2026-11-30)
+Started in an earlier session (left uncommitted); finished and committed in DEV-M7-B-FINISH.
+- Removed: `app/ai/gemini.py`, the `/api/ai/gemini-key` routes, `VILLAGE_GEMINI_*` settings, the
+  key field in Settings. No source file in `backend/` or `frontend/src` mentions Gemini (one
+  stale, git-ignored `__pycache__/gemini.cpython-314.pyc` is left on disk; harmless).
+- `app/ai/ollama.py`: `OllamaProvider` on `http://127.0.0.1:11434` (fixed, no proxy), default
+  `qwen2.5:1.5b`, streaming `/api/chat` (NDJSON), `num_ctx` 2048, `num_predict` 512, `keep_alive`
+  5m, last 6 messages, 60 s read timeout (3 s connect). `list_models()` = `GET /api/tags`;
+  `test_connection()` = one tiny non-streaming call, returns the seconds taken.
+- API (`app/api/ai.py`, all need a session): `GET /api/ai/settings`, `PUT /api/ai/brain`
+  (`demo`|`ollama`), `PUT /api/ai/ollama-model`, `GET /api/ai/ollama-models`, `POST /api/ai/test`.
+  Audit: `ai.brain_changed`, `ai.model_changed`.
+- Migration **0012**: `chat_message.model` (nullable, `op.add_column`) — the badge per answer.
+- Chat: badge "Ollama · <model> (local)" or "Demo". Any Ollama failure → "**Ollama could not
+  answer:** <plain reason>" + the Demo reply; half-way stop keeps the text and says why.
+- Settings → AI brain: Demo / Ollama switch, model dropdown from `/api/tags`, Test connection
+  (OK + seconds, or the plain error). Wizard: Demo / Ollama only (Ollama also switches the brain).
+  Doctor: `ai:` line (`python -m app.aicheck`) — WARN if Ollama is chosen but not reachable or the
+  model is not pulled, INFO when Demo is chosen; never FAIL.
+- `docs/DECISIONS.md`: D-AI-01 revised; D-M7A-01/02/05 marked superseded; D-M7B-01..05 added.
+- **Real checks (assistant, this PC, 2026-11-30):**
+  - Live village (after `./village setup` → 0012, `./village start`), with a temporary session
+    row (deleted afterwards): `GET /api/ai/ollama-models` → `["qwen2.5:1.5b"]`;
+    **`POST /api/ai/test` → OK: "Ollama answered with qwen2.5:1.5b in 5.3 s (it said "OK")."**
+    The live brain choice was left on **Demo** (the owner switches it).
+  - Scratch server (own DB/.env, port 8041, `python -m app.main`): wizard with Ollama → brain
+    `ollama`, health `demo_mode: false`; "Explain photosynthesis in two short sentences." →
+    streamed real answer in 2.3 s (15 pieces, `provider: ollama`, `model: qwen2.5:1.5b`; it gave
+    one sentence, not two). Model set to `notpulled:1b` → Test connection says "not pulled …
+    `ollama pull notpulled:1b`" and chat answers with that reason + the Demo reply.
+- Tests: `test_m7_ai.py` rewritten for Ollama (20 tests, mocked transport); `ai.test.tsx` 9 tests.
+- **NOT tested:** Ollama stopped / timeout for real (mocked only — Ollama was left running);
+  Bangla answers; answer quality of a 1.5B model; RAM use next to Chrome (1.6 GB was free before
+  the test). The browser UI of Settings → AI brain was not clicked through by the assistant
+  (Vitest only).
 
 ## How to test Gemini (owner, with a real key)
 1. Get a key: open https://aistudio.google.com → sign in → **Get API key** → **Create API key**.

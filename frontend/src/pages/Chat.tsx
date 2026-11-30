@@ -6,7 +6,7 @@ import { ListChecks, MessageSquarePlus, PanelLeft, Pencil, Search, SendHorizonta
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { api, errorMessage, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
+import { api, errorMessage, type BrainChoice, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
 import { Dialog } from "../components/Dialog";
 import Markdown from "../components/Markdown";
 import { ChatTaskCard } from "../components/ChatTaskCard";
@@ -16,23 +16,27 @@ import { LIVE_TEXT, useLive, useLiveStatus } from "../live";
 
 // ---------------------------------------------------------------- small pieces
 
-// D-AI-01: the Gemini badge says that Google may use free-tier conversations.
+// D-AI-01 (revised): every answer says who wrote it — "Demo" or "Ollama · <model> (local)".
 export const PROVIDER_LABEL: Record<string, string> = {
   demo: "Demo",
-  gemini: "Gemini (free tier — Google may use this data)",
-  ollama: "Local model",
+  ollama: "Ollama (local)",
   anthropic: "Claude API",
 };
 
-export function ProviderBadge({ provider }: { provider: string | null }) {
+export function providerLabel(provider: string, model?: string | null): string {
+  if (provider === "ollama" && model) return `Ollama · ${model} (local)`;
+  return PROVIDER_LABEL[provider] ?? provider;
+}
+
+export function ProviderBadge({ provider, model }: { provider: string | null; model?: string | null }) {
   if (!provider) return null;
   return (
     <span
       data-testid="provider-badge"
       title="Which AI brain answered"
-      className="rounded border border-night-600 px-1.5 font-mono text-[10px] uppercase tracking-wide text-mist-400"
+      className="rounded border border-night-600 px-1.5 font-mono text-[10px] tracking-wide text-mist-400"
     >
-      {PROVIDER_LABEL[provider] ?? provider}
+      {providerLabel(provider, model)}
     </span>
   );
 }
@@ -222,7 +226,7 @@ function ConversationList({
 
 // ---------------------------------------------------------------- messages
 
-function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content" | "provider" | "task_id"> & { streaming?: boolean } }) {
+function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content" | "provider" | "model" | "task_id"> & { streaming?: boolean } }) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -236,7 +240,7 @@ function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content
     <div data-testid="assistant-message" className="max-w-[92%] text-[15px] text-mist-100">
       <div className="mb-1 flex items-center gap-2">
         <span className="text-xs font-semibold text-lantern-300">Village Assistant</span>
-        <ProviderBadge provider={message.provider} />
+        <ProviderBadge provider={message.provider} model={message.model} />
         {message.streaming && <span className="text-[11px] text-mist-500">writing…</span>}
       </div>
       <Markdown text={message.content} />
@@ -249,6 +253,7 @@ interface Pending {
   user: string;
   answer: string;
   provider: string | null;
+  model: string | null;
 }
 
 // ---------------------------------------------------------------- the page
@@ -271,13 +276,18 @@ export default function ChatPage() {
   const streaming = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   // Which brain answers open questions (M7-A). Demo until the server says otherwise.
-  const [brain, setBrain] = useState<"demo" | "gemini">("demo");
+  const [brain, setBrain] = useState<BrainChoice>("demo");
+  const [brainModel, setBrainModel] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     api
       .aiSettings()
-      .then((settings) => !cancelled && setBrain(settings.brain))
+      .then((settings) => {
+        if (cancelled) return;
+        setBrain(settings.brain);
+        setBrainModel(settings.ollama.model);
+      })
       .catch(() => undefined); // the hint below just stays at Demo
     return () => {
       cancelled = true;
@@ -342,7 +352,7 @@ export default function ChatPage() {
     setBusy(true);
     setNotice(null);
     setText("");
-    setPending({ user: content, answer: "", provider: null });
+    setPending({ user: content, answer: "", provider: null, model: null });
     let failure: string | null = null;
     try {
       await api.streamChat(
@@ -351,8 +361,8 @@ export default function ChatPage() {
         {
           onToken: (piece) => setPending((now) => (now ? { ...now, answer: now.answer + piece } : now)),
           onDone: (done) => {
-            setPending((now) => (now ? { ...now, provider: done.provider } : now));
-            if (done.notice) failure = `Gemini could not answer, so Demo replied: ${done.notice}`;
+            setPending((now) => (now ? { ...now, provider: done.provider, model: done.model ?? null } : now));
+            if (done.notice) failure = `Ollama could not answer, so Demo replied: ${done.notice}`;
           },
           onError: (detail) => {
             failure = detail;
@@ -458,8 +468,8 @@ export default function ChatPage() {
             <div className="mx-auto mt-10 max-w-md text-center">
               <p className="text-lg font-semibold text-mist-50">Ask the Village Assistant</p>
               <p className="mt-2 text-sm text-mist-400">
-                {brain === "gemini"
-                  ? "Open questions are answered by Gemini (free tier — Google may use this data). "
+                {brain === "ollama"
+                  ? `Open questions are answered by ${providerLabel("ollama", brainModel)} on this PC. `
                   : "Demo mode: fixed rules, not an AI model. "}
                 Try <code className="font-mono text-lantern-200">help</code> or{" "}
                 <code className="font-mono text-lantern-200">status</code>.
@@ -471,8 +481,8 @@ export default function ChatPage() {
           ))}
           {pending && (
             <>
-              <MessageView message={{ role: "user", content: pending.user, provider: null, task_id: null }} />
-              <MessageView message={{ role: "assistant", content: pending.answer, provider: pending.provider, task_id: null, streaming: busy }} />
+              <MessageView message={{ role: "user", content: pending.user, provider: null, model: null, task_id: null }} />
+              <MessageView message={{ role: "assistant", content: pending.answer, provider: pending.provider, model: pending.model, task_id: null, streaming: busy }} />
             </>
           )}
           {notice && !pending && <p role="status" data-testid="chat-notice" className="text-sm text-clay-300">{notice}</p>}

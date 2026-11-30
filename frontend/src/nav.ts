@@ -75,7 +75,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "memory", path: "/memory", label: "Memory", icon: Brain, milestone: 10, builtEarly: true, blurb: "Review and delete Village, Upazila and Agent memories." },
       { id: "schedules", path: "/schedules", label: "Schedules", icon: CalendarClock, milestone: 4, blurb: "Tasks that are created by themselves: at an interval or at a time of day." },
       // Built early by DEV-APP-01: only "Devices & sessions". The rest of the page is M12.
-      { id: "settings", path: "/settings", label: "Settings", icon: Settings, milestone: 12, builtEarly: true, blurb: "The chat's AI brain (Demo / Gemini), devices, and later village name, timezone and password." },
+      { id: "settings", path: "/settings", label: "Settings", icon: Settings, milestone: 12, builtEarly: true, blurb: "The chat's AI brain (Demo / Ollama), devices, and later village name, timezone and password." },
     ],
   },
   {
@@ -88,7 +88,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // Built early (DEV-M6-A, now M10 Part A): upload, list, download, delete (with approval).
       { id: "documents", path: "/documents", label: "Documents", icon: FileText, milestone: 10, builtEarly: true, blurb: "Upload, organise and search local documents." },
       { id: "communication", path: "/communication", label: "Communication History", icon: Radio, milestone: 9, blurb: "The structured messages agents send to each other." },
-      { id: "ai-models", path: "/ai-models", label: "AI Model Settings", icon: Cpu, milestone: 7, blurb: "Per-agent AI models and more providers (Ollama, Claude API). Choosing Demo or Gemini for chat is already in Settings → AI brain." },
+      { id: "ai-models", path: "/ai-models", label: "AI Model Settings", icon: Cpu, milestone: 7, blurb: "Per-agent AI models and more providers (Claude API later). Choosing Demo or Ollama for chat is already in Settings → AI brain." },
       { id: "commerce", path: "/commerce", label: "Commerce Dashboard", icon: Store, milestone: 11, blurb: "Sales, orders and stock at a glance." },
       { id: "products", path: "/products", label: "Product & Inventory Management", icon: Package, milestone: 11, blurb: "Products, variants, prices and stock history." },
       { id: "orders", path: "/orders", label: "Order Management", icon: ShoppingCart, milestone: 11, blurb: "Orders, deliveries and payment records." },

@@ -1,10 +1,9 @@
-"""The owner's choice of chat brain: Demo (default) or Gemini.
+"""The owner's choice of chat brain (D-AI-01, revised): Demo (default) or Ollama (local).
 
-- The choice is the `app_meta` row "chat_provider" ("demo" when missing): not a secret.
-- The Gemini key lives only in data/.env (VILLAGE_GEMINI_API_KEY, mode 600), saved with
-  `save_env_value` like the other secrets. It is never stored in the database, logged or returned:
-  the API shows only "key set" and its last 4 characters.
-- Gemini is used only when the owner chose it AND a key is set; otherwise every answer is Demo.
+- The choice is the `app_meta` row "chat_provider" ("demo" when missing), the Ollama model the
+  row "ollama_model" (default qwen2.5:1.5b). Neither is a secret; Ollama needs no key.
+- Ollama is used only when the owner chose it. When it is off, not reachable, has not pulled the
+  model or times out, that one reply says why and Demo answers it (app.api.chat).
 """
 
 from __future__ import annotations
@@ -14,64 +13,55 @@ from typing import Literal
 import httpx
 from sqlalchemy.orm import Session
 
-from app.ai.gemini import GeminiProvider
-from app.ai.providers import ChatProvider, ClaudeProvider, OllamaProvider
-from app.config import get_settings, save_env_value
+from app.ai.ollama import DEFAULT_MODEL, MODEL_RE, OllamaProvider
+from app.ai.providers import ChatProvider, ClaudeProvider
 from app.db import utcnow
 from app.models import AppMeta, get_meta
 
-BrainChoice = Literal["demo", "gemini"]
-CHOICES: tuple[BrainChoice, ...] = ("demo", "gemini")
+BrainChoice = Literal["demo", "ollama"]
+CHOICES: tuple[BrainChoice, ...] = ("demo", "ollama")
 META_KEY = "chat_provider"
-GEMINI_ENV_KEY = "VILLAGE_GEMINI_API_KEY"
+MODEL_KEY = "ollama_model"
 
-# Tests hand in an httpx.MockTransport here; None = the real network.
-gemini_transport: httpx.AsyncBaseTransport | None = None
+# Tests hand in an httpx.MockTransport here; None = the real Ollama on 127.0.0.1.
+ollama_transport: httpx.AsyncBaseTransport | None = None
 
-# Not enabled yet; listed so the Settings page can say so (D-AI-01: "later").
-STUBS: tuple[ChatProvider, ...] = (ClaudeProvider(), OllamaProvider())
-
-
-def choice(db: Session) -> BrainChoice:
-    value = get_meta(db, META_KEY)
-    return "gemini" if value == "gemini" else "demo"
+# Not enabled yet; listed so the Settings page can say so (D-AI-01: Claude API "later").
+STUBS: tuple[ChatProvider, ...] = (ClaudeProvider(),)
 
 
-def set_choice(db: Session, value: BrainChoice) -> None:
-    """Caller commits."""
-    row = db.get(AppMeta, META_KEY)
+def _set_meta(db: Session, key: str, value: str) -> None:
+    row = db.get(AppMeta, key)
     if row is None:
-        db.add(AppMeta(key=META_KEY, value=value, updated_at=utcnow()))
+        db.add(AppMeta(key=key, value=value, updated_at=utcnow()))
     else:
         row.value = value
         row.updated_at = utcnow()
 
 
-def gemini_key() -> str | None:
-    secret = get_settings().gemini_api_key
-    return secret.get_secret_value() if secret is not None else None
+def choice(db: Session) -> BrainChoice:
+    return "ollama" if get_meta(db, META_KEY) == "ollama" else "demo"
 
 
-def key_hint(key: str | None) -> str | None:
-    """The last 4 characters, for "key set ✓ ····abcd". None when there is no key."""
-    return key[-4:] if key and len(key) >= 8 else None
+def set_choice(db: Session, value: BrainChoice) -> None:
+    """Caller commits."""
+    _set_meta(db, META_KEY, value)
 
 
-def save_gemini_key(key: str) -> None:
-    save_env_value(GEMINI_ENV_KEY, key)
+def model(db: Session) -> str:
+    value = get_meta(db, MODEL_KEY)
+    return value if value and MODEL_RE.fullmatch(value) else DEFAULT_MODEL
 
 
-def remove_gemini_key() -> None:
-    save_env_value(GEMINI_ENV_KEY, "")  # blank = no key (the setting treats it as None)
+def set_model(db: Session, value: str) -> None:
+    """Caller commits. `value` must match MODEL_RE (the API checks it)."""
+    _set_meta(db, MODEL_KEY, value)
 
 
-def gemini() -> GeminiProvider:
-    return GeminiProvider(gemini_key(), get_settings().gemini_model, transport=gemini_transport)
+def ollama(db: Session) -> OllamaProvider:
+    return OllamaProvider(model(db), transport=ollama_transport)
 
 
-def active(db: Session) -> GeminiProvider | None:
+def active(db: Session) -> OllamaProvider | None:
     """The AI provider that answers open questions now, or None for Demo."""
-    if choice(db) != "gemini":
-        return None
-    provider = gemini()
-    return provider if provider.is_configured() else None
+    return ollama(db) if choice(db) == "ollama" else None

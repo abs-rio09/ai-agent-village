@@ -6,7 +6,6 @@ import SetupWizard, { passwordStrength } from "../pages/SetupWizard";
 import { VILLAGE, mockFetch } from "./helpers";
 
 const PASSWORD = "correct horse battery";
-const API_KEY = "sk-ant-api03-TESTKEY_abcdefghijklmnopqrstuvwxyz";
 
 const heading = (name: string) => screen.getByRole("heading", { level: 2, name });
 const next = (user: UserEvent) => user.click(screen.getByRole("button", { name: "Next" }));
@@ -135,77 +134,48 @@ describe("setup wizard", () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it("requires a localhost URL for Ollama and sends it", async () => {
+  it("offers Demo and Ollama only; Ollama sends the fixed local URL", async () => {
     const { calls } = mockFetch({ "POST /api/setup": setupOk });
     const { user } = renderWizard();
     await fillVillage(user);
     await fillAdmin(user);
     await next(user); // timezone
 
-    await user.click(screen.getByRole("radio", { name: /Local AI \(Ollama\)/ }));
-    const url = screen.getByLabelText("Ollama URL");
-    expect(url).toHaveValue("http://127.0.0.1:11434");
-    await user.clear(url);
-    await user.type(url, "http://example.com:11434");
-    await next(user);
-    expect(heading("AI mode")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("http:// URL on this PC");
+    expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).value)).toEqual(["demo", "ollama"]);
+    expect(screen.queryByRole("radio", { name: /Anthropic/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Claude API comes later/)).toBeInTheDocument();
 
-    await user.clear(url);
-    await user.type(url, "http://localhost:11434");
+    await user.click(screen.getByRole("radio", { name: /Local AI \(Ollama\)/ }));
+    expect(screen.queryByLabelText("Ollama URL")).not.toBeInTheDocument(); // fixed, not editable
     await next(user);
     await next(user); // default structure
     expect(screen.getByText("Ollama: not tested")).toBeInTheDocument();
+    expect(screen.getByText("http://127.0.0.1:11434")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish setup" }));
 
     expect(calls[0]!.json).toMatchObject({
       ai_mode: "ollama",
-      ollama_url: "http://localhost:11434",
+      ollama_url: "http://127.0.0.1:11434",
       anthropic_api_key: null,
       default_structure: "standard",
     });
   });
 
-  it("marks the Anthropic key as saved, not tested, and never displays it", async () => {
-    const { calls } = mockFetch({ "POST /api/setup": setupOk });
-    const { user } = renderWizard();
-    await fillVillage(user);
-    await fillAdmin(user);
-    await next(user); // timezone
-
-    await user.click(screen.getByRole("radio", { name: /Cloud AI \(Anthropic\)/ }));
-    const key = screen.getByLabelText("Anthropic API key (saved, not tested)");
-    expect(key).toHaveAttribute("type", "password");
-    await next(user);
-    expect(heading("AI mode")).toBeInTheDocument(); // a key is required for this mode
-
-    await user.type(key, API_KEY);
-    await next(user);
-    await next(user); // default structure
-
-    expect(screen.getByText("Anthropic: not tested")).toBeInTheDocument();
-    expect(screen.getByText("provided (hidden) — saved, not tested")).toBeInTheDocument();
-    expect(screen.queryByText(new RegExp(API_KEY))).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Finish setup" }));
-    expect(calls[0]!.json).toMatchObject({ ai_mode: "anthropic", anthropic_api_key: API_KEY, ollama_url: null });
-  });
-
-  it("does not send a key that was typed before switching back to Demo Mode", async () => {
+  it("switching back to Demo Mode sends no Ollama URL", async () => {
     const { calls } = mockFetch({ "POST /api/setup": setupOk });
     const { user } = renderWizard();
     await fillVillage(user);
     await fillAdmin(user);
     await next(user);
 
-    await user.click(screen.getByRole("radio", { name: /Cloud AI \(Anthropic\)/ }));
-    await user.type(screen.getByLabelText("Anthropic API key (saved, not tested)"), API_KEY);
+    await user.click(screen.getByRole("radio", { name: /Local AI \(Ollama\)/ }));
     await user.click(screen.getByRole("radio", { name: /Demo Mode/ }));
     await next(user);
     await next(user);
     await user.click(screen.getByRole("button", { name: "Finish setup" }));
 
-    expect(calls[0]!.json).toMatchObject({ ai_mode: "demo", anthropic_api_key: null });
+    expect(calls[0]!.json).toMatchObject({ ai_mode: "demo", ollama_url: null, anthropic_api_key: null });
   });
 
   it("shows server validation errors on the right step", async () => {

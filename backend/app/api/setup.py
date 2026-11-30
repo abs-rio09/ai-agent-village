@@ -1,8 +1,10 @@
 """First-run setup wizard API.
 
 POST /api/setup works exactly once. In ONE database transaction it creates the village
-and the admin account, flips setup_completed and opens a session. An optional Anthropic
-key is written to data/.env only — never to the database — and is NOT tested here.
+and the admin account, flips setup_completed and opens a session. Choosing "ollama" also
+switches the chat brain to Ollama (D-AI-01 revised; Demo still answers while Ollama is off).
+The wizard offers Demo and Ollama only; the API still takes an optional Anthropic key (kept for
+later), written to data/.env only — never to the database — and NOT tested here.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app import audit
+from app.ai import brain
 from app.api.village import AiMode, DefaultStructure, VillageResponse, village_response
 from app.config import get_settings, save_env_value
 from app.db import get_session, utcnow
@@ -172,6 +175,8 @@ def run_setup(
         )
         admin = AdminUser(username=body.username, password_hash=password_hash, created_at=now, last_login_at=now)
         db.add_all([village, admin])
+        if body.ai_mode == "ollama":
+            brain.set_choice(db, "ollama")
         db.flush()
         token = create_session(db, admin, request.headers.get("user-agent"))
         db.flush()

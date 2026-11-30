@@ -527,14 +527,22 @@ export function sseResponse(signal?: AbortSignal | null) {
   };
 }
 
-/** GET /api/ai/settings with the default: Demo, no Gemini key (M7-A). */
+/** GET /api/ai/settings with the default: Demo; Ollama off (D-AI-01 revised). */
 export const AI_DEMO: AiSettings = {
   brain: "demo",
   providers: [
-    { id: "demo", label: "Demo", enabled: true, tested: true, configured: true },
-    { id: "gemini", label: "Gemini (free tier — Google may use this data)", enabled: true, tested: false, configured: false },
-    { id: "anthropic", label: "Claude API", enabled: false, tested: false, configured: false },
-    { id: "ollama", label: "Local model (Ollama)", enabled: false, tested: false, configured: false },
+    { id: "demo", label: "Demo", enabled: true, tested: true },
+    { id: "ollama", label: "Ollama · qwen2.5:1.5b (local)", enabled: true, tested: false },
+    { id: "anthropic", label: "Claude API", enabled: false, tested: false },
   ],
-  gemini: { key_set: false, key_last4: null, model: "gemini-3.8-flash", badge: "Gemini (free tier — Google may use this data)" },
+  ollama: {
+    model: "qwen2.5:1.5b",
+    badge: "Ollama · qwen2.5:1.5b (local)",
+    base_url: "http://127.0.0.1:11434",
+    num_ctx: 2048,
+    max_answer_tokens: 512,
+    keep_alive: "5m",
+    history_messages: 6,
+    timeout_seconds: 60,
+  },
 };

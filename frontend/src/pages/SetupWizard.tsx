@@ -12,8 +12,6 @@ export interface WizardForm {
   confirmPassword: string;
   timezone: string;
   aiMode: AiMode;
-  ollamaUrl: string;
-  anthropicApiKey: string;
   defaultStructure: DefaultStructure;
 }
 
@@ -28,8 +26,6 @@ export const INITIAL_FORM: WizardForm = {
   confirmPassword: "",
   timezone: "Asia/Dhaka",
   aiMode: "demo",
-  ollamaUrl: "http://127.0.0.1:11434",
-  anthropicApiKey: "",
   defaultStructure: "standard",
 };
 
@@ -37,7 +33,7 @@ const STEPS: Array<{ title: string; summary: string; fields: FieldName[] }> = [
   { title: "Village & Chairman", summary: "Name your village", fields: ["villageName", "chairmanName"] },
   { title: "Admin account", summary: "Your login", fields: ["username", "password", "confirmPassword"] },
   { title: "Timezone", summary: "Village clock", fields: ["timezone"] },
-  { title: "AI mode", summary: "Demo, local or cloud", fields: ["aiMode", "ollamaUrl", "anthropicApiKey"] },
+  { title: "AI mode", summary: "Demo or local AI", fields: ["aiMode"] },
   { title: "Default structure", summary: "Starting layout", fields: ["defaultStructure"] },
   { title: "Review & Finish", summary: "Check and create", fields: [] },
 ];
@@ -51,13 +47,13 @@ const SERVER_FIELDS: Record<string, FieldName> = {
   password: "password",
   timezone: "timezone",
   ai_mode: "aiMode",
-  ollama_url: "ollamaUrl",
-  anthropic_api_key: "anthropicApiKey",
+  ollama_url: "aiMode",
   default_structure: "defaultStructure",
 };
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9_.-]{2,31}$/i;
-const API_KEY_RE = /^[A-Za-z0-9_-]{20,256}$/;
+/** Ollama's address is fixed to this PC (D-AI-01 revised). */
+export const OLLAMA_URL = "http://127.0.0.1:11434";
 const MIN_PASSWORD = 10;
 
 export function timezoneOptions(): string[] {
@@ -70,21 +66,6 @@ export function timezoneOptions(): string[] {
   return [...new Set(["Asia/Dhaka", "UTC", ...zones])].sort((a, b) => a.localeCompare(b));
 }
 
-function isLocalHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash
-    );
-  } catch {
-    return false;
-  }
-}
 
 export function passwordStrength(password: string): { score: 0 | 1 | 2 | 3 | 4; label: string } {
   if (password.length === 0) {
@@ -129,14 +110,6 @@ export function validateStep(step: number, form: WizardForm, timezones: string[]
     case 2:
       if (!timezones.includes(form.timezone)) errors.timezone = "Choose a timezone from the list.";
       break;
-    case 3:
-      if (form.aiMode === "ollama" && !isLocalHttpUrl(form.ollamaUrl.trim())) {
-        errors.ollamaUrl = "Enter an http:// URL on this PC, for example http://127.0.0.1:11434";
-      }
-      if (form.aiMode === "anthropic" && !API_KEY_RE.test(form.anthropicApiKey.trim())) {
-        errors.anthropicApiKey = "Paste your Anthropic API key (letters, digits, - and _ only).";
-      }
-      break;
     default:
       break;
   }
@@ -151,9 +124,9 @@ export function buildPayload(form: WizardForm): SetupPayload {
     password: form.password,
     timezone: form.timezone,
     ai_mode: form.aiMode,
-    // provider details are only sent for the mode that was actually chosen
-    ollama_url: form.aiMode === "ollama" ? form.ollamaUrl.trim() : null,
-    anthropic_api_key: form.aiMode === "anthropic" ? form.anthropicApiKey.trim() : null,
+    // the wizard offers Demo and Ollama only; Claude API comes later (Settings → AI brain)
+    ollama_url: form.aiMode === "ollama" ? OLLAMA_URL : null,
+    anthropic_api_key: null,
     default_structure: form.defaultStructure,
   };
 }
@@ -497,7 +470,7 @@ export default function SetupWizard({ onComplete }: { onComplete: () => Promise<
             {step === 3 && (
               <fieldset className="space-y-3">
                 <legend className="mb-3 text-sm text-mist-300">
-                  You can finish setup without any AI provider. Provider connections are not tested here.
+                  You can finish setup without any AI provider, and change this any time in Settings → AI brain.
                 </legend>
                 <Choice
                   name="aiMode"
@@ -505,7 +478,7 @@ export default function SetupWizard({ onComplete }: { onComplete: () => Promise<
                   current={form.aiMode}
                   title="Demo Mode"
                   tag="recommended"
-                  description="No AI provider and no API key needed."
+                  description="Fixed rules, no AI model. Always works."
                   onSelect={(value) => set("aiMode", value)}
                 />
                 <Choice
@@ -514,55 +487,15 @@ export default function SetupWizard({ onComplete }: { onComplete: () => Promise<
                   current={form.aiMode}
                   title="Local AI (Ollama)"
                   tag="not tested"
-                  description="Use an Ollama server that is already installed and running on this PC."
+                  description={
+                    <>
+                      A small model in Ollama on this PC (<span className="font-mono">{OLLAMA_URL}</span>, default model qwen2.5:1.5b).
+                      Nothing leaves the PC. Demo answers whenever Ollama is off. Test it later in Settings → AI brain.
+                    </>
+                  }
                   onSelect={(value) => set("aiMode", value)}
-                >
-                  <Field
-                    id="ollamaUrl"
-                    label="Ollama URL"
-                    hint="Must be an http:// address on this PC. It is saved, not tested."
-                    error={errors.ollamaUrl}
-                  >
-                    <input
-                      id="ollamaUrl"
-                      className="input font-mono text-sm"
-                      inputMode="url"
-                      spellCheck={false}
-                      value={form.ollamaUrl}
-                      aria-invalid={Boolean(errors.ollamaUrl)}
-                      aria-describedby={describedBy("ollamaUrl")}
-                      onChange={(event) => set("ollamaUrl", event.target.value)}
-                    />
-                  </Field>
-                </Choice>
-                <Choice
-                  name="aiMode"
-                  value="anthropic"
-                  current={form.aiMode}
-                  title="Cloud AI (Anthropic)"
-                  tag="not tested"
-                  description="Use your own Anthropic API key. A Claude subscription login cannot be used as an API key."
-                  onSelect={(value) => set("aiMode", value)}
-                >
-                  <Field
-                    id="anthropicApiKey"
-                    label="Anthropic API key (saved, not tested)"
-                    hint="Stored only in data/.env on this PC — never in the database. It is saved, not tested."
-                    error={errors.anthropicApiKey}
-                  >
-                    <input
-                      id="anthropicApiKey"
-                      type="password"
-                      className="input font-mono text-sm"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={form.anthropicApiKey}
-                      aria-invalid={Boolean(errors.anthropicApiKey)}
-                      aria-describedby={describedBy("anthropicApiKey")}
-                      onChange={(event) => set("anthropicApiKey", event.target.value)}
-                    />
-                  </Field>
-                </Choice>
+                />
+                <p className="text-xs text-mist-500">Claude API comes later; it is not offered here yet.</p>
               </fieldset>
             )}
 
@@ -599,8 +532,7 @@ export default function SetupWizard({ onComplete }: { onComplete: () => Promise<
                   <ReviewRow label="Password">{"•".repeat(Math.min(form.password.length, 16))} (hidden)</ReviewRow>
                   <ReviewRow label="Timezone">{form.timezone}</ReviewRow>
                   <ReviewRow label="AI mode">{aiModeLabel(form.aiMode)}</ReviewRow>
-                  {form.aiMode === "ollama" && <ReviewRow label="Ollama URL">{form.ollamaUrl.trim()}</ReviewRow>}
-                  {form.aiMode === "anthropic" && <ReviewRow label="Anthropic API key">provided (hidden) — saved, not tested</ReviewRow>}
+                  {form.aiMode === "ollama" && <ReviewRow label="Ollama URL">{OLLAMA_URL}</ReviewRow>}
                   <ReviewRow label="Default structure">
                     {form.defaultStructure === "standard" ? "Standard village" : "Empty village"} (generated in M2)
                   </ReviewRow>

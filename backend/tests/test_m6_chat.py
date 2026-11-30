@@ -81,13 +81,13 @@ def test_0011_upgrade_and_downgrade(env: Path) -> None:
     assert rows("SELECT value FROM app_meta WHERE key = 'schema_version'") == [("10",)]
     assert {"task", "approval", "document"} <= {name for (name,) in rows("SELECT name FROM sqlite_master WHERE type = 'table'")}
     command.upgrade(config, "head")
-    assert check()["current"] == "0011"
+    assert check()["current"] == "0012"  # 0012 (M7-B) adds chat_message.model
 
 
 def test_one_alembic_head() -> None:
     from alembic.script import ScriptDirectory
 
-    assert ScriptDirectory.from_config(alembic_config()).get_heads() == ["0011"]
+    assert ScriptDirectory.from_config(alembic_config()).get_heads() == ["0012"]
 
 
 # ---------------------------------------------------------------- auth

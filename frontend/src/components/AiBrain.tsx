@@ -1,20 +1,21 @@
-// Settings → AI brain (M7-A, D-AI-01): which brain answers open questions in chat. Demo is the
-// default; Gemini (free tier) is opt-in and needs a key. The key is write-only: the server only
-// says whether it is set and shows its last 4 characters.
+// Settings → AI brain (D-AI-01 revised): which brain answers open questions in chat. Demo is the
+// default; Ollama (a small model on this PC, 127.0.0.1:11434) is opt-in. Claude API is listed as
+// "later" and cannot be chosen. No key is needed, so nothing secret is shown or stored here.
 
-import { BrainCircuit, CircleCheck, CircleX, KeyRound, PlugZap, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { BrainCircuit, CircleCheck, CircleX, PlugZap, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
-import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice } from "../api";
-import { Button, ErrorBanner, Field, cx } from "./ui";
+import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice, type OllamaModels } from "../api";
+import { Button, ErrorBanner, cx } from "./ui";
 
 export default function AiBrain() {
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [key, setKey] = useState("");
-  const [busy, setBusy] = useState<"key" | "remove" | "brain" | "test" | null>(null);
+  const [busy, setBusy] = useState<"brain" | "model" | "test" | null>(null);
   const [test, setTest] = useState<AiTestResult | null>(null);
+  const [models, setModels] = useState<OllamaModels | null>(null);
+  const [listing, setListing] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -25,29 +26,32 @@ export default function AiBrain() {
     }
   }, []);
 
+  const listModels = useCallback(async () => {
+    setListing(true);
+    try {
+      setModels(await api.ollamaModels());
+    } catch (cause) {
+      setModels({ models: [], error: errorMessage(cause, "Could not ask Ollama for its models.") });
+    } finally {
+      setListing(false);
+    }
+  }, []);
+
   useEffect(() => {
     void reload();
-  }, [reload]);
+    void listModels();
+  }, [reload, listModels]);
 
   async function run(what: NonNullable<typeof busy>, action: () => Promise<AiSettings>) {
     setBusy(what);
     setActionError(null);
     try {
       setSettings(await action());
-      return true;
     } catch (cause) {
       setActionError(errorMessage(cause));
-      return false;
     } finally {
       setBusy(null);
     }
-  }
-
-  async function saveKey(event: FormEvent) {
-    event.preventDefault();
-    if (!key.trim()) return;
-    setTest(null);
-    if (await run("key", () => api.saveGeminiKey(key.trim()))) setKey("");
   }
 
   async function runTest() {
@@ -56,14 +60,17 @@ export default function AiBrain() {
     try {
       setTest(await api.testAi());
     } catch (cause) {
-      setTest({ ok: false, message: errorMessage(cause), kind: "refused" });
+      setTest({ ok: false, message: errorMessage(cause), kind: "refused", seconds: null });
     } finally {
       setBusy(null);
     }
   }
 
-  const gemini = settings?.gemini;
+  const ollama = settings?.ollama;
   const choose = (brain: BrainChoice) => void run("brain", () => api.setBrain(brain));
+  // The saved model stays in the list even when Ollama does not report it (not pulled, or not running).
+  const options = ollama ? Array.from(new Set([ollama.model, ...(models?.models ?? [])])).sort() : [];
+  const notPulled = ollama && models && !models.error && !models.models.includes(ollama.model);
   return (
     <section className="panel space-y-4 p-5" aria-label="AI brain">
       <div>
@@ -78,7 +85,7 @@ export default function AiBrain() {
       </div>
 
       {(loadError || actionError) && <ErrorBanner>{actionError ?? loadError}</ErrorBanner>}
-      {settings === null || gemini === undefined ? (
+      {settings === null || ollama === undefined ? (
         !loadError && <p className="text-sm text-mist-400">Loading…</p>
       ) : (
         <>
@@ -86,103 +93,95 @@ export default function AiBrain() {
             <legend className="mb-1 text-sm font-medium text-mist-100">Chat brain</legend>
             {(
               [
-                ["demo", "Demo", "Fixed rules, no AI model, no internet. Works without any key."],
-                ["gemini", gemini.badge, `Google's Gemini API, model ${gemini.model}. Needs a key. NOT tested by the owner yet.`],
+                ["demo", "Demo", "Fixed rules, no AI model. Always works."],
+                [
+                  "ollama",
+                  "Ollama (local)",
+                  `A small AI model on this PC (${ollama.base_url}). Private, nothing leaves the PC; slow on this CPU and it can be wrong. When Ollama is off or does not answer, Demo answers instead.`,
+                ],
               ] as const
-            ).map(([id, label, note]) => {
-              const blocked = id === "gemini" && !gemini.key_set;
-              return (
-                <label
-                  key={id}
-                  className={cx(
-                    "flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5",
-                    settings.brain === id ? "border-lantern-400/60 bg-lantern-400/5" : "border-night-700",
-                    blocked && "cursor-not-allowed opacity-60",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="brain"
-                    value={id}
-                    className="mt-1"
-                    checked={settings.brain === id}
-                    disabled={blocked}
-                    onChange={() => choose(id)}
-                  />
-                  <span>
-                    <span className="block text-sm font-medium text-mist-50">{label}</span>
-                    <span className="block text-xs text-mist-400">
-                      {note}
-                      {blocked && " Save a key below first."}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-            <p className="text-xs text-mist-500">Claude API and a local model (Ollama) come later; they are not built yet.</p>
+            ).map(([id, label, note]) => (
+              <label
+                key={id}
+                className={cx(
+                  "flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5",
+                  settings.brain === id ? "border-lantern-400/60 bg-lantern-400/5" : "border-night-700",
+                )}
+              >
+                <input type="radio" name="brain" value={id} className="mt-1" checked={settings.brain === id} onChange={() => choose(id)} />
+                <span>
+                  <span className="block text-sm font-medium text-mist-50">{label}</span>
+                  <span className="block text-xs text-mist-400">{note}</span>
+                </span>
+              </label>
+            ))}
+            <label className="flex cursor-not-allowed items-start gap-3 rounded-xl border border-night-700 px-3 py-2.5 opacity-60">
+              <input type="radio" name="brain" value="anthropic" className="mt-1" disabled checked={false} readOnly />
+              <span>
+                <span className="block text-sm font-medium text-mist-50">Claude API — later</span>
+                <span className="block text-xs text-mist-400">Not built yet. It will come through the same interface.</span>
+              </span>
+            </label>
           </fieldset>
 
           <div className="space-y-3 rounded-xl border border-night-700 p-4">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-mist-50">
-              <KeyRound size={15} aria-hidden="true" /> Gemini API key
-            </h3>
-            <p data-testid="key-status" className="text-sm text-mist-200">
-              {gemini.key_set ? (
-                <>
-                  Key set ✓ <span className="font-mono text-mist-400">····{gemini.key_last4 ?? ""}</span>
-                </>
-              ) : (
-                "No key set."
-              )}
-            </p>
-            <p className="text-xs text-mist-400">
-              Free tier: Google may use what you send to improve its products. Do not send private or customer data while
-              Gemini is on. Get a key at Google AI Studio (aistudio.google.com → Get API key).
-            </p>
-            <form onSubmit={(event) => void saveKey(event)} className="space-y-2">
-              <Field id="geminiKey" label={gemini.key_set ? "Replace the key" : "Paste the key"} hint="Stored only in data/.env on this PC — never in the database, never shown again.">
-                <input
-                  id="geminiKey"
-                  type="password"
-                  className="input font-mono text-sm"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={key}
-                  aria-describedby="geminiKey-note"
-                  onChange={(event) => setKey(event.target.value)}
-                />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" size="sm" busy={busy === "key"} disabled={!key.trim() || busy !== null}>
-                  Save key
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<PlugZap size={14} aria-hidden="true" />}
-                  busy={busy === "test"}
-                  disabled={!gemini.key_set || busy !== null}
-                  onClick={() => void runTest()}
+            <h3 className="text-sm font-semibold text-mist-50">Ollama</h3>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="block text-sm text-mist-200" htmlFor="ollamaModel">
+                Model
+                <select
+                  id="ollamaModel"
+                  className="input mt-1 min-w-56 font-mono text-sm"
+                  value={ollama.model}
+                  disabled={busy !== null}
+                  onChange={(event) => {
+                    setTest(null);
+                    void run("model", () => api.setOllamaModel(event.target.value));
+                  }}
                 >
-                  Test connection
-                </Button>
-                {gemini.key_set && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    icon={<Trash2 size={14} aria-hidden="true" />}
-                    busy={busy === "remove"}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      setTest(null);
-                      void run("remove", () => api.removeGeminiKey());
-                    }}
-                  >
-                    Remove key
-                  </Button>
-                )}
-              </div>
-            </form>
+                  {options.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<RefreshCw size={14} aria-hidden="true" />}
+                busy={listing}
+                disabled={listing}
+                onClick={() => void listModels()}
+              >
+                Refresh list
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<PlugZap size={14} aria-hidden="true" />}
+                busy={busy === "test"}
+                disabled={busy !== null}
+                onClick={() => void runTest()}
+              >
+                Test connection
+              </Button>
+            </div>
+            {models?.error && (
+              <p data-testid="ollama-models-error" className="text-xs text-clay-300">
+                {models.error}
+              </p>
+            )}
+            {notPulled && (
+              <p data-testid="ollama-model-missing" className="text-xs text-clay-300">
+                {ollama.model} is not pulled yet: run <code className="font-mono">ollama pull {ollama.model}</code>.
+              </p>
+            )}
+            <p className="text-xs text-mist-500">
+              Kept light for 8 GB RAM: last {ollama.history_messages} messages as context, {ollama.num_ctx}-token context, at most ~
+              {ollama.max_answer_tokens} answer tokens, the model unloads {ollama.keep_alive} after the last answer, {ollama.timeout_seconds} s
+              timeout. Test connection makes one tiny real call.
+            </p>
             {test && (
               <p
                 role="status"

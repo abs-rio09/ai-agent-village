@@ -616,8 +616,10 @@ export interface ChatMessage {
   conversation_id: number;
   role: ChatRole;
   content: string;
-  /** Who answered: "demo" or "gemini" (D-AI-01). null for the user's own messages. */
+  /** Who answered: "demo" or "ollama" (D-AI-01). null for the user's own messages. */
   provider: string | null;
+  /** The Ollama model that answered (for the badge); null otherwise. */
+  model?: string | null;
   agent_id: number | null;
   task_id: number | null;
   created_at: string;
@@ -636,6 +638,8 @@ export interface ChatDone {
   message_id: number;
   user_message_id: number;
   provider: string;
+  /** The Ollama model that answered; null for Demo. */
+  model?: string | null;
   task_id: number | null;
   /** Why the AI brain could not answer (the reply then came from Demo), if so. */
   notice?: string | null;
@@ -647,31 +651,49 @@ export interface ChatStreamHandlers {
   onError: (detail: string) => void;
 }
 
-// ---- AI brain (M7-A, D-AI-01) ----
+// ---- AI brain (D-AI-01 revised: Demo or a local Ollama model) ----
 
-export type BrainChoice = "demo" | "gemini";
+export type BrainChoice = "demo" | "ollama";
 
 export interface AiProviderInfo {
   id: string;
   label: string;
-  /** false: not built yet (Claude API, Ollama). */
+  /** false: not built yet (Claude API). */
   enabled: boolean;
   /** Tested with real credentials. */
   tested: boolean;
-  configured: boolean;
+}
+
+export interface OllamaInfo {
+  model: string;
+  badge: string;
+  /** Fixed: http://127.0.0.1:11434 (this PC only). */
+  base_url: string;
+  num_ctx: number;
+  max_answer_tokens: number;
+  keep_alive: string;
+  history_messages: number;
+  timeout_seconds: number;
 }
 
 export interface AiSettings {
   brain: BrainChoice;
   providers: AiProviderInfo[];
-  /** The key itself is never sent to the browser: only whether it is set and its last 4 characters. */
-  gemini: { key_set: boolean; key_last4: string | null; model: string; badge: string };
+  ollama: OllamaInfo;
+}
+
+export interface OllamaModels {
+  models: string[];
+  /** Plain words when Ollama could not be asked. */
+  error: string | null;
 }
 
 export interface AiTestResult {
   ok: boolean;
   message: string;
   kind: string;
+  /** Seconds the real call took; null when it failed. */
+  seconds: number | null;
 }
 
 export class ApiError extends Error {
@@ -979,11 +1001,11 @@ export const api = {
   searchChats: (q: string) => request<ChatSearchHit[]>("GET", `/api/chat/search${query({ q })}`),
   streamChat,
 
-  // AI brain (M7-A)
+  // AI brain (M7)
   aiSettings: () => request<AiSettings>("GET", "/api/ai/settings"),
   setBrain: (brain: BrainChoice) => request<AiSettings>("PUT", "/api/ai/brain", { brain }),
-  saveGeminiKey: (apiKey: string) => request<AiSettings>("PUT", "/api/ai/gemini-key", { api_key: apiKey }),
-  removeGeminiKey: () => request<AiSettings>("DELETE", "/api/ai/gemini-key"),
+  setOllamaModel: (model: string) => request<AiSettings>("PUT", "/api/ai/ollama-model", { model }),
+  ollamaModels: () => request<OllamaModels>("GET", "/api/ai/ollama-models"),
   testAi: () => request<AiTestResult>("POST", "/api/ai/test"),
 };
 

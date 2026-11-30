@@ -41,6 +41,7 @@ function routes(sessions: DeviceSession[]): Parameters<typeof mockFetch>[0] {
     [ACTIVITY_ROUTE]: { body: [] },
     "GET /api/auth/sessions": { body: sessions },
     "GET /api/ai/settings": { body: AI_DEMO },
+    "GET /api/ai/ollama-models": { body: { models: ["qwen2.5:1.5b"], error: null } },
   };
 }
 

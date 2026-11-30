@@ -1,5 +1,5 @@
-// M7-A: Settings → AI brain, the provider badge on chat messages, and the message shown when
-// Gemini could not answer.
+// M7 (D-AI-01 revised): Settings → AI brain (Demo / Ollama switch, model list, Test connection),
+// the provider badge on chat messages, and the message shown when Ollama could not answer.
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,8 +11,8 @@ import App from "../App";
 import { SessionProvider } from "../session";
 import { ACTIVITY_ROUTE, AI_DEMO, HEALTH, STATS, USER, VILLAGE, mockFetch, sseResponse } from "./helpers";
 
-const BADGE = "Gemini (free tier — Google may use this data)";
-const GEMINI_RADIO = /^Gemini \(free tier — Google may use this data\)/;
+const MODEL = "qwen2.5:1.5b";
+const BADGE = `Ollama · ${MODEL} (local)`;
 
 function renderApp(path: string) {
   render(
@@ -25,6 +25,8 @@ function renderApp(path: string) {
   return userEvent.setup();
 }
 
+const MODELS = { models: [MODEL, "phi3:mini"], error: null };
+
 const BASE = {
   "GET /api/setup/status": { body: { setup_completed: true } },
   "GET /api/auth/me": { body: USER },
@@ -34,81 +36,87 @@ const BASE = {
   "GET /api/stats/overview": { body: STATS },
   [ACTIVITY_ROUTE]: { body: [] },
   "GET /api/auth/sessions": { body: [] },
+  "GET /api/ai/ollama-models": { body: MODELS },
 };
 
-const WITH_KEY: AiSettings = { ...AI_DEMO, gemini: { ...AI_DEMO.gemini, key_set: true, key_last4: "wxyz" } };
-const GEMINI_ON: AiSettings = { ...WITH_KEY, brain: "gemini" };
+const OLLAMA_ON: AiSettings = { ...AI_DEMO, brain: "ollama" };
+const withModel = (settings: AiSettings, model: string): AiSettings => ({
+  ...settings,
+  ollama: { ...settings.ollama, model, badge: `Ollama · ${model} (local)` },
+});
 
-function message(id: number, role: ChatMessage["role"], content: string, provider: string | null): ChatMessage {
-  return { id, conversation_id: 1, role, content, provider, agent_id: null, task_id: null, created_at: "2026-11-29T01:00:00Z" };
+function message(id: number, role: ChatMessage["role"], content: string, provider: string | null, model: string | null = null): ChatMessage {
+  return { id, conversation_id: 1, role, content, provider, model, agent_id: null, task_id: null, created_at: "2026-11-29T01:00:00Z" };
 }
 
 describe("Settings → AI brain", () => {
-  it("starts on Demo; Gemini cannot be chosen before a key is saved", async () => {
+  it("starts on Demo; Ollama can be chosen; Claude API is a disabled 'later' item", async () => {
     mockFetch({ ...BASE, "GET /api/ai/settings": { body: AI_DEMO } });
     renderApp("/settings");
     const section = await screen.findByRole("region", { name: "AI brain" });
-    expect(await within(section).findByTestId("key-status")).toHaveTextContent("No key set.");
-    expect(within(section).getByRole("radio", { name: /^Demo/ })).toBeChecked();
-    expect(within(section).getByRole("radio", { name: GEMINI_RADIO })).toBeDisabled();
-    expect(within(section).getByRole("button", { name: "Test connection" })).toBeDisabled();
-    expect(section).toHaveTextContent("Google may use what you send to improve its products");
-    expect(section).toHaveTextContent("NOT tested by the owner yet");
+    expect(await within(section).findByRole("radio", { name: /^Demo/ })).toBeChecked();
+    expect(within(section).getByRole("radio", { name: /^Ollama \(local\)/ })).toBeEnabled();
+    expect(within(section).getByRole("radio", { name: /^Claude API — later/ })).toBeDisabled();
+    expect(section).toHaveTextContent("http://127.0.0.1:11434");
+    expect(section).toHaveTextContent("last 6 messages as context, 2048-token context");
+    expect(section.textContent?.toLowerCase()).not.toContain("api key");
   });
 
-  it("saves the key, then shows only 'Key set ✓' and the last 4 characters", async () => {
-    const secret = "AIzaTEST-secret-key-1234567890-wxyz";
+  it("switches the brain to Ollama and back", async () => {
     const { callsTo } = mockFetch({
       ...BASE,
       "GET /api/ai/settings": { body: AI_DEMO },
-      "PUT /api/ai/gemini-key": { body: WITH_KEY },
+      "PUT /api/ai/brain": (init) => ({ body: JSON.parse(String(init?.body)).brain === "ollama" ? OLLAMA_ON : AI_DEMO }),
     });
     const user = renderApp("/settings");
-    const input = await screen.findByLabelText("Paste the key");
-    expect(input).toHaveAttribute("type", "password");
-    await user.type(input, `  ${secret} `);
-    await user.click(screen.getByRole("button", { name: "Save key" }));
-
-    await waitFor(() => expect(screen.getByTestId("key-status")).toHaveTextContent("Key set ✓ ····wxyz"));
-    expect(callsTo("PUT /api/ai/gemini-key")[0]!.json).toEqual({ api_key: secret });
-    expect(screen.getByLabelText("Replace the key")).toHaveValue(""); // the field is emptied
-    expect(document.body.textContent).not.toContain(secret);
-    expect(screen.getByRole("radio", { name: GEMINI_RADIO })).toBeEnabled();
-  });
-
-  it("switches the brain to Gemini and back", async () => {
-    const { callsTo } = mockFetch({
-      ...BASE,
-      "GET /api/ai/settings": { body: WITH_KEY },
-      "PUT /api/ai/brain": (init) => ({ body: JSON.parse(String(init?.body)).brain === "gemini" ? GEMINI_ON : WITH_KEY }),
-    });
-    const user = renderApp("/settings");
-    await user.click(await screen.findByRole("radio", { name: GEMINI_RADIO }));
-    await waitFor(() => expect(screen.getByRole("radio", { name: GEMINI_RADIO })).toBeChecked());
+    await user.click(await screen.findByRole("radio", { name: /^Ollama \(local\)/ }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /^Ollama \(local\)/ })).toBeChecked());
     await user.click(screen.getByRole("radio", { name: /^Demo/ }));
     await waitFor(() => expect(screen.getByRole("radio", { name: /^Demo/ })).toBeChecked());
-    expect(callsTo("PUT /api/ai/brain").map((call) => call.json)).toEqual([{ brain: "gemini" }, { brain: "demo" }]);
+    expect(callsTo("PUT /api/ai/brain").map((call) => call.json)).toEqual([{ brain: "ollama" }, { brain: "demo" }]);
   });
 
-  it("Test connection shows OK, or the error in plain words", async () => {
-    let result = { ok: true, message: "Connected: Google answered with model gemini-3.8-flash.", kind: "ok" };
-    mockFetch({ ...BASE, "GET /api/ai/settings": { body: WITH_KEY }, "POST /api/ai/test": () => ({ body: result }) });
+  it("lists the pulled models from Ollama and saves the chosen one", async () => {
+    const { callsTo } = mockFetch({
+      ...BASE,
+      "GET /api/ai/settings": { body: OLLAMA_ON },
+      "PUT /api/ai/ollama-model": (init) => ({ body: withModel(OLLAMA_ON, JSON.parse(String(init?.body)).model) }),
+    });
+    const user = renderApp("/settings");
+    const select = await screen.findByLabelText("Model");
+    await waitFor(() => expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["phi3:mini", MODEL]));
+    expect(select).toHaveValue(MODEL);
+    await user.selectOptions(select, "phi3:mini");
+    await waitFor(() => expect(screen.getByLabelText("Model")).toHaveValue("phi3:mini"));
+    expect(callsTo("PUT /api/ai/ollama-model").map((call) => call.json)).toEqual([{ model: "phi3:mini" }]);
+  });
+
+  it("says so when Ollama is not running or the model is not pulled", async () => {
+    let models: { models: string[]; error: string | null } = {
+      models: [],
+      error: "Ollama is not running on this PC (nothing answers on 127.0.0.1:11434).",
+    };
+    mockFetch({ ...BASE, "GET /api/ai/settings": { body: OLLAMA_ON }, "GET /api/ai/ollama-models": () => ({ body: models }) });
+    const user = renderApp("/settings");
+    expect(await screen.findByTestId("ollama-models-error")).toHaveTextContent("Ollama is not running");
+    expect(screen.getByLabelText("Model")).toHaveValue(MODEL); // the saved model stays selectable
+
+    models = { models: ["phi3:mini"], error: null };
+    await user.click(screen.getByRole("button", { name: "Refresh list" }));
+    expect(await screen.findByTestId("ollama-model-missing")).toHaveTextContent(`ollama pull ${MODEL}`);
+    expect(screen.queryByTestId("ollama-models-error")).not.toBeInTheDocument();
+  });
+
+  it("Test connection shows OK with the time taken, or the error in plain words", async () => {
+    let result = { ok: true, message: `Ollama answered with ${MODEL} in 2.4 s (it said "OK").`, kind: "ok", seconds: 2.4 };
+    mockFetch({ ...BASE, "GET /api/ai/settings": { body: AI_DEMO }, "POST /api/ai/test": () => ({ body: result }) });
     const user = renderApp("/settings");
     await user.click(await screen.findByRole("button", { name: "Test connection" }));
-    expect(await screen.findByTestId("ai-test-result")).toHaveTextContent("OK — Connected: Google answered with model gemini-3.8-flash.");
+    expect(await screen.findByTestId("ai-test-result")).toHaveTextContent(`OK — Ollama answered with ${MODEL} in 2.4 s`);
 
-    result = { ok: false, message: "Gemini's free-tier limit is used up for now (HTTP 429).", kind: "rate_limit" };
+    result = { ok: false, message: `The model '${MODEL}' is not pulled in Ollama.`, kind: "model_missing", seconds: null as unknown as number };
     await user.click(screen.getByRole("button", { name: "Test connection" }));
-    await waitFor(() => expect(screen.getByTestId("ai-test-result")).toHaveTextContent("Failed — Gemini's free-tier limit is used up"));
-  });
-
-  it("removes the key", async () => {
-    const { callsTo } = mockFetch({ ...BASE, "GET /api/ai/settings": { body: GEMINI_ON }, "DELETE /api/ai/gemini-key": { body: AI_DEMO } });
-    const user = renderApp("/settings");
-    await user.click(await screen.findByRole("button", { name: "Remove key" }));
-    await waitFor(() => expect(screen.getByTestId("key-status")).toHaveTextContent("No key set."));
-    expect(callsTo("DELETE /api/ai/gemini-key")).toHaveLength(1);
-    expect(screen.getByRole("radio", { name: /^Demo/ })).toBeChecked();
+    await waitFor(() => expect(screen.getByTestId("ai-test-result")).toHaveTextContent("Failed — The model 'qwen2.5:1.5b' is not pulled"));
   });
 });
 
@@ -116,14 +124,14 @@ describe("chat with the AI brain", () => {
   it("every assistant message shows which brain answered", async () => {
     mockFetch({
       ...BASE,
-      "GET /api/ai/settings": { body: GEMINI_ON },
+      "GET /api/ai/settings": { body: OLLAMA_ON },
       "GET /api/chat/conversations": { body: [{ id: 1, title: "Mixed", created_at: "2026-11-29T01:00:00Z", updated_at: "2026-11-29T01:00:00Z" }] },
       "GET /api/chat/conversations/1/messages": {
         body: [
           message(1, "user", "status", null),
           message(2, "assistant", "Village status …", "demo"),
           message(3, "user", "What is the capital of France?", null),
-          message(4, "assistant", "Paris.", "gemini"),
+          message(4, "assistant", "Paris.", "ollama", MODEL),
         ],
       },
     });
@@ -135,18 +143,46 @@ describe("chat with the AI brain", () => {
   });
 
   it("the empty chat says which brain answers", async () => {
-    mockFetch({ ...BASE, "GET /api/ai/settings": { body: GEMINI_ON }, "GET /api/chat/conversations": { body: [] } });
+    mockFetch({ ...BASE, "GET /api/ai/settings": { body: OLLAMA_ON }, "GET /api/chat/conversations": { body: [] } });
     renderApp("/");
-    expect(await screen.findByText(/Open questions are answered by Gemini/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Open questions are answered by Ollama · ${MODEL.replace(".", "\\.")} \\(local\\)`))).toBeInTheDocument();
   });
 
-  it("when Gemini could not answer, the reply comes from Demo and the reason is shown", async () => {
+  it("a streamed Ollama answer gets the model badge", async () => {
     let saved: ChatMessage[] = [];
     let stream: ReturnType<typeof sseResponse> | null = null;
-    const fallback = "**Gemini could not answer:** Gemini's free-tier limit is used up for now (HTTP 429).\n\nThis reply comes from Demo mode instead.";
     mockFetch({
       ...BASE,
-      "GET /api/ai/settings": { body: GEMINI_ON },
+      "GET /api/ai/settings": { body: OLLAMA_ON },
+      "GET /api/chat/conversations": { body: [{ id: 1, title: "Q", created_at: "2026-11-29T01:00:00Z", updated_at: "2026-11-29T01:00:00Z" }] },
+      "GET /api/chat/conversations/1/messages": () => ({ body: saved }),
+      "POST /api/chat/conversations/1/messages": (init) => {
+        stream = sseResponse(init?.signal);
+        return { body: null, raw: stream.response };
+      },
+    });
+    const user = renderApp("/?c=1");
+    await user.type(await screen.findByRole("textbox", { name: "Message" }), "Capital of France?{Enter}");
+    await waitFor(() => expect(stream).not.toBeNull());
+    act(() => {
+      stream!.send("token", { text: "Paris." });
+      stream!.send("done", { message_id: 2, user_message_id: 1, provider: "ollama", model: MODEL, task_id: null, notice: null });
+    });
+    await waitFor(() => expect(screen.getByTestId("provider-badge")).toHaveTextContent(BADGE));
+    saved = [message(1, "user", "Capital of France?", null), message(2, "assistant", "Paris.", "ollama", MODEL)];
+    act(() => stream!.close());
+    await waitFor(() => expect(screen.getByTestId("provider-badge")).toHaveTextContent(BADGE));
+    expect(screen.queryByTestId("chat-notice")).not.toBeInTheDocument();
+  });
+
+  it("when Ollama could not answer, the reply comes from Demo and the reason is shown", async () => {
+    let saved: ChatMessage[] = [];
+    let stream: ReturnType<typeof sseResponse> | null = null;
+    const reason = "Ollama is not running on this PC (nothing answers on 127.0.0.1:11434).";
+    const fallback = `**Ollama could not answer:** ${reason}\n\nThis reply comes from Demo mode instead.`;
+    mockFetch({
+      ...BASE,
+      "GET /api/ai/settings": { body: OLLAMA_ON },
       "GET /api/chat/conversations": { body: [{ id: 1, title: "Joke", created_at: "2026-11-29T01:00:00Z", updated_at: "2026-11-29T01:00:00Z" }] },
       "GET /api/chat/conversations/1/messages": () => ({ body: saved }),
       "POST /api/chat/conversations/1/messages": (init) => {
@@ -160,20 +196,12 @@ describe("chat with the AI brain", () => {
     saved = [message(1, "user", "Tell me a joke", null), message(2, "assistant", fallback, "demo")];
     act(() => {
       stream!.send("token", { text: fallback });
-      stream!.send("done", {
-        message_id: 2,
-        user_message_id: 1,
-        provider: "demo",
-        task_id: null,
-        notice: "Gemini's free-tier limit is used up for now (HTTP 429).",
-      });
+      stream!.send("done", { message_id: 2, user_message_id: 1, provider: "demo", model: null, task_id: null, notice: reason });
       stream!.close();
     });
-    expect(await screen.findByTestId("chat-notice")).toHaveTextContent(
-      "Gemini could not answer, so Demo replied: Gemini's free-tier limit is used up for now (HTTP 429).",
-    );
+    expect(await screen.findByTestId("chat-notice")).toHaveTextContent(`Ollama could not answer, so Demo replied: ${reason}`);
     const answer = screen.getByTestId("assistant-message");
-    expect(answer).toHaveTextContent("Gemini could not answer:");
+    expect(answer).toHaveTextContent("Ollama could not answer:");
     expect(within(answer).getByTestId("provider-badge")).toHaveTextContent("Demo");
     expect(document.body.textContent).not.toMatch(/Traceback|Error:/);
   });

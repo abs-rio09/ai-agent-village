@@ -3,8 +3,10 @@
 POST /api/chat/conversations/{id}/messages answers with `text/event-stream` (decision D-V2-02):
 
     event: token   data: {"text": "<a piece of the answer>"}       (many)
-    event: done    data: {"message_id": 7, "user_message_id": 6, "provider": "demo", "task_id": null,
-                          "notice": null}   (notice: why the AI brain could not answer, if so)
+    event: done    data: {"message_id": 7, "user_message_id": 6, "provider": "demo", "model": null,
+                          "task_id": null, "notice": null}
+                          (model: the Ollama model that answered; notice: why the AI brain
+                          could not answer, if so)
     event: error   data: {"detail": "<what went wrong>"}           (instead of done)
 
 The user's message is saved before the stream starts; the assistant's message is saved when the
@@ -12,10 +14,10 @@ last piece has been sent. If the browser stops reading (the Stop button), the pa
 already sent is saved, marked as stopped. The global /api/events stream stays hints-only
 (D-UI-01): a chat change is the hint {"topic": "chat"}, never chat text.
 
-Open questions go to the chat brain the owner chose (app.ai.brain, M7-A): Demo by default, or
-Gemini with the last HISTORY_MESSAGES messages as context. When Gemini fails (rate limit, no
-internet, bad key, timeout …) the reply says why in plain words and Demo answers instead; the
-chat never shows a stack trace.
+Open questions go to the chat brain the owner chose (app.ai.brain, D-AI-01 revised): Demo by
+default, or the local Ollama model with the last HISTORY_MESSAGES messages as context. When
+Ollama fails (not running, model not pulled, timeout …) the reply says why in plain words and
+Demo answers instead; the chat never shows a stack trace.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from app import chat
 from app.ai import brain
+from app.ai.ollama import HISTORY_MESSAGES
 from app.ai.persona import system_prompt
 from app.ai.providers import ChatProvider, ChatTurn, ProviderError, text_pieces
 from app.db import as_utc, get_session, get_session_factory, utcnow
@@ -51,7 +54,6 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 # streams in well under a second; tests set it to 0.
 CHUNK_DELAY = 0.015
 STOPPED_NOTE = "\n\n*(Stopped before the end.)*"
-HISTORY_MESSAGES = 10  # sent to the AI brain as context (M7-A; no memory or tasks yet: M7-B)
 _HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.TITLE_MAX)]
@@ -89,6 +91,7 @@ class ChatMessageOut(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
     provider: str | None
+    model: str | None  # the Ollama model that answered (for the badge)
     agent_id: int | None
     task_id: int | None
     created_at: datetime
@@ -118,6 +121,7 @@ def message_out(row: ChatMessage) -> ChatMessageOut:
         role=row.role,  # type: ignore[arg-type]
         content=row.content,
         provider=row.provider,
+        model=row.model,
         agent_id=row.agent_id,
         task_id=row.task_id,
         created_at=as_utc(row.created_at),  # type: ignore[arg-type]
@@ -244,7 +248,7 @@ def _event(name: str, data: dict[str, object]) -> bytes:
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
 
 
-def _save_answer(conversation_id: int, answer: chat.Answer, content: str) -> int | None:
+def _save_answer(conversation_id: int, answer: chat.Answer, content: str, model: str | None = None) -> int | None:
     """Store the assistant's message (own session: the request's session is closed by now)."""
     with get_session_factory()() as db:
         conversation = db.get(Conversation, conversation_id)
@@ -255,6 +259,7 @@ def _save_answer(conversation_id: int, answer: chat.Answer, content: str) -> int
             role="assistant",
             content=content,
             provider=answer.provider,
+            model=model,
             agent_id=answer.agent_id,
             task_id=answer.task_id,
         )
@@ -275,7 +280,7 @@ class Reply:
 
 
 def fallback_text(reason: str, demo: str) -> str:
-    return f"**Gemini could not answer:** {reason}\n\nThis reply comes from Demo mode instead.\n\n{demo}"
+    return f"**Ollama could not answer:** {reason}\n\nThis reply comes from Demo mode instead.\n\n{demo}"
 
 
 async def _stream(conversation_id: int, user_message_id: int, reply: Reply | chat.Answer | None) -> AsyncIterator[bytes]:
@@ -287,11 +292,13 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
     sent: list[str] = []
     saved = False
     provider = reply.answer.provider
+    model: str | None = None
     notice: str | None = None
     try:
         fixed: str | None = reply.answer.text
         if reply.live is not None:
             provider = reply.live.name
+            model = reply.live.model
             fixed = None
             try:
                 async for piece in reply.live.stream(reply.system, reply.history):
@@ -302,13 +309,14 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
                     notice = exc.message
                 else:
                     log.exception("chat: the AI provider failed unexpectedly")
-                    notice = "Gemini failed for an unexpected reason (see the village log)."
+                    notice = "Ollama failed for an unexpected reason (see the village log)."
                 if sent:  # it stopped half-way: keep what came and say why
-                    tail = f"\n\n*(Gemini stopped before the end: {notice})*"
+                    tail = f"\n\n*(Ollama stopped before the end: {notice})*"
                     sent.append(tail)
                     yield _event("token", {"text": tail})
                 else:
                     provider = chat.DEMO_PROVIDER
+                    model = None
                     fixed = fallback_text(notice, reply.answer.text)
         if fixed is not None:
             for piece in text_pieces(fixed):
@@ -316,7 +324,7 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
                 yield _event("token", {"text": piece})
                 await asyncio.sleep(CHUNK_DELAY)
         answer = replace(reply.answer, provider=provider)
-        message_id = await run_in_threadpool(_save_answer, conversation_id, answer, "".join(sent))
+        message_id = await run_in_threadpool(_save_answer, conversation_id, answer, "".join(sent), model)
         saved = True
         if message_id is None:
             yield _event("error", {"detail": "The conversation was deleted."})
@@ -327,6 +335,7 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
                 "message_id": message_id,
                 "user_message_id": user_message_id,
                 "provider": provider,
+                "model": model,
                 "task_id": answer.task_id,
                 "notice": notice,
             },
@@ -338,7 +347,7 @@ async def _stream(conversation_id: int, user_message_id: int, reply: Reply | cha
     finally:
         if not saved and sent:  # the browser stopped reading: keep what it was shown
             try:
-                _save_answer(conversation_id, replace(reply.answer, provider=provider), "".join(sent) + STOPPED_NOTE)
+                _save_answer(conversation_id, replace(reply.answer, provider=provider), "".join(sent) + STOPPED_NOTE, model)
             except Exception:  # noqa: BLE001
                 log.exception("chat: a stopped answer could not be saved")
 
@@ -368,7 +377,7 @@ def answer_for(db: Session, conversation: Conversation, text: str, auth: AuthCon
         return Reply(rule)
     village = db.execute(select(Village)).scalars().first()
     return Reply(
-        chat.demo_answer(db, text),  # only shown if Gemini cannot answer
+        chat.demo_answer(db, text),  # only shown if Ollama cannot answer
         live=live,
         system=system_prompt(village.name if village else None),
         history=history_of(db, conversation.id),

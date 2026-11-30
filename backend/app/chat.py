@@ -2,8 +2,8 @@
 
 The rules here work in every mode: "help" and "status" are answered from the database, and
 work messages / @mentions become Tasks. Everything else is an open question: the Demo responder
-says plainly that it has no AI model, or — when the owner switched the chat brain to Gemini
-(M7-A, D-AI-01, app.ai) — the AI provider answers it.
+says plainly that it has no AI model, or — when the owner switched the chat brain to Ollama
+(D-AI-01 revised, app.ai) — the local model answers it.
 
 The answer is streamed to the browser in small chunks over the per-message SSE response
 (D-V2-02).
@@ -43,15 +43,15 @@ class Answer:
 
 
 def help_text(brain: str = DEMO_PROVIDER) -> str:
-    if brain == "gemini":
+    if brain == "ollama":
         return (
-            "**Village Assistant — Gemini (free tier).** Open questions are answered by Google's Gemini "
-            "API. Google may use free-tier conversations to improve its products.\n\n"
+            "**Village Assistant — Ollama (local).** Open questions are answered by a small AI model "
+            "that runs on this PC; nothing is sent to the internet. It can be slow and it can be wrong.\n\n"
             "- `status` — open tasks and pending approvals, counted from the village database.\n"
             "- `help` — this list.\n"
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
             "work: it becomes a real Task.\n\n"
-            "Gemini cannot see the village's agents, tasks or memories yet (that comes in M7-B)."
+            "The model cannot see the village's agents, tasks or memories."
         )
     return (
         "**Village Assistant — Demo mode.** I am a set of fixed rules, not an AI model: I can only "
