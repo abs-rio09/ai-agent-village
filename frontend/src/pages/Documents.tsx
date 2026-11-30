@@ -18,9 +18,9 @@ import { EmptyState, PageHeader } from "../components/org";
 import { Button, ErrorBanner } from "../components/ui";
 import { useLive, type LiveTopic } from "../live";
 
-// Documents (M6 Part A): upload, list, download, ask to delete. Only enough to prove that storage
-// and text extraction work — the full Document Manager (search, notes, summaries, viewer) comes
-// in M6 Part C. Files stay on this PC; their text is read by the village's own worker.
+// Documents (built as DEV-M6-A; M10 Part A under v2, D-V2-01): upload, list, download, ask to
+// delete. Only enough to prove that storage and text extraction work — the full Document Manager
+// (search, notes, summaries, viewer) comes in M10. Files stay on this PC; their text is read by the village's own worker.
 
 // "approvals": a rejected or cancelled delete request changes what a row shows.
 const DOCUMENT_TOPICS: LiveTopic[] = ["documents", "approvals"];
@@ -246,7 +246,7 @@ export default function DocumentsPage({ timezone }: { timezone?: string }) {
       <PageHeader
         eyebrow="Knowledge"
         title="Documents"
-        intro="Upload PDF, Word, text and Markdown files. They stay on this PC; the village reads their text in the background. Search, notes and summaries come in the next parts of M6."
+        intro="Upload PDF, Word, text and Markdown files. They stay on this PC; the village reads their text in the background. Search, notes and summaries come in M10."
       />
       <UploadForm tree={tree} onUploaded={() => void reload()} />
       {notice && (

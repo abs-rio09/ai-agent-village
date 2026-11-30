@@ -82,7 +82,7 @@ describe("app shell", () => {
     expect(screen.getByTestId("ai-mode-badge")).toHaveTextContent("Demo");
 
     const main = screen.getByRole("main");
-    expect(within(main).getByRole("heading", { level: 1, name: "Shantipur" })).toBeInTheDocument();
+    expect(await within(main).findByRole("heading", { level: 1, name: "Shantipur" })).toBeInTheDocument();
     expect(within(main).getAllByText("Riyan").length).toBeGreaterThan(0);
     expect(within(main).getByText("Asia/Dhaka")).toBeInTheDocument();
     expect(await within(main).findByTestId("health-status")).toHaveTextContent("ok");
@@ -150,7 +150,7 @@ describe("app shell", () => {
     const before = fetchMock.mock.calls.length;
     await user.click(within(nav).getByRole("link", { name: /^AI Model Settings/ }));
     const main = screen.getByRole("main");
-    expect(within(main).getByRole("heading", { level: 1, name: "AI Model Settings" })).toBeInTheDocument();
+    expect(await within(main).findByRole("heading", { level: 1, name: "AI Model Settings" })).toBeInTheDocument();
     expect(within(main).getByText("Coming in M7")).toBeInTheDocument();
     expect(within(main).queryByRole("table")).not.toBeInTheDocument();
     expect(fetchMock.mock.calls).toHaveLength(before); // the placeholder asked the server for nothing

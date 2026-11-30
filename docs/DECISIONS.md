@@ -266,3 +266,14 @@ Choices made while switching D-AI-01 to Ollama (nothing here changes a fixed dec
   reports OK + seconds or the plain reason. The model list comes from `GET /api/tags`.
 - **D-M7B-05 — Doctor:** `python -m app.aicheck` reads the choice read-only and asks `/api/tags`;
   a problem is a **WARN** (Demo answers meanwhile), never a FAIL. With Demo chosen it is INFO.
+
+## Owner decisions (2026-11-30, DEV-M7-B-FINISH)
+
+- **D-OWN-01 — Communication History is M9** (was an assumption since M4; now confirmed).
+- **D-OWN-02 — Documents page text** says search, notes and summaries come in **M10**.
+- **D-OWN-03 — Code-split the routes** with `React.lazy` (no new dependency) to stay under Vite's
+  500 kB chunk warning. Chat, Login and the setup wizard stay in the main chunk.
+- **D-OWN-04 — Bangla work verbs** (and more English verbs) for work detection: planned for **M9**,
+  not built now.
+- **D-OWN-05 — Agent modes Strict / Discuss** (ASSISTANT.md §5, mode badges): planned for **M9**,
+  not built now.

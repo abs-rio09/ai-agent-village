@@ -1,29 +1,34 @@
+import { lazy } from "react";
 import { Link, Navigate, Route, Routes } from "react-router";
 
 import AppShell from "./components/AppShell";
 import { UpdateToast } from "./components/pwa";
 import { Button, FullScreenMessage } from "./components/ui";
 import { ALL_PAGES, isBuilt } from "./nav";
-import AgentProfile from "./pages/AgentProfile";
-import Agents from "./pages/Agents";
-import AgentWizard from "./pages/AgentWizard";
-import Approvals from "./pages/Approvals";
-import AuditLog from "./pages/AuditLog";
 import ChatPage from "./pages/Chat";
-import ComingSoon from "./pages/ComingSoon";
-import DocumentsPage from "./pages/Documents";
 import Login from "./pages/Login";
-import MemoryPage from "./pages/Memory";
-import Overview from "./pages/Overview";
-import Schedules from "./pages/Schedules";
-import SettingsPage from "./pages/Settings";
 import SetupWizard from "./pages/SetupWizard";
-import Tasks from "./pages/Tasks";
-import Unions from "./pages/Unions";
-import Upazilas from "./pages/Upazilas";
-import VillageMap from "./pages/VillageMap";
-import Wards from "./pages/Wards";
 import { useSession } from "./session";
+
+// Code-split routes (no new dependency): Chat (the home page), Login and the setup wizard load
+// at once; every other page is its own chunk, fetched the first time it is opened. The
+// <Suspense> boundary is in AppShell, around the <Outlet>.
+const AgentProfile = lazy(() => import("./pages/AgentProfile"));
+const Agents = lazy(() => import("./pages/Agents"));
+const AgentWizard = lazy(() => import("./pages/AgentWizard"));
+const Approvals = lazy(() => import("./pages/Approvals"));
+const AuditLog = lazy(() => import("./pages/AuditLog"));
+const ComingSoon = lazy(() => import("./pages/ComingSoon"));
+const DocumentsPage = lazy(() => import("./pages/Documents"));
+const MemoryPage = lazy(() => import("./pages/Memory"));
+const Overview = lazy(() => import("./pages/Overview"));
+const Schedules = lazy(() => import("./pages/Schedules"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const Tasks = lazy(() => import("./pages/Tasks"));
+const Unions = lazy(() => import("./pages/Unions"));
+const Upazilas = lazy(() => import("./pages/Upazilas"));
+const VillageMap = lazy(() => import("./pages/VillageMap"));
+const Wards = lazy(() => import("./pages/Wards"));
 
 function NotFound() {
   return (

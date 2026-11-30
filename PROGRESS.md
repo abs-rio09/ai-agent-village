@@ -1558,6 +1558,24 @@ Started in an earlier session (left uncommitted); finished and committed in DEV-
   the test). The browser UI of Settings → AI brain was not clicked through by the assistant
   (Vitest only).
 
+## Owner decisions applied (DEV-M7-B-FINISH, 2026-11-30)
+- Communication History → **M9** (D-OWN-01). Already on M9 in `nav.ts`; the "ASSUMPTION" note
+  there is replaced.
+- Documents page intro now says "Search, notes and summaries come in M10." (D-OWN-02).
+- Routes are code-split (D-OWN-03): `App.tsx` loads every page except Chat, Login and the wizard
+  with `React.lazy`; the `<Suspense>` ("Loading…") is in `AppShell` around the `<Outlet>`, so the
+  sidebar stays. Build: main chunk **310.5 kB** (96.0 kB gzip), was 519 kB; **no > 500 kB
+  warning**. The service worker precaches 33 files (the page chunks too), so offline still works.
+  Tests: three tests that read a heading right after navigating now use `findByRole`, and
+  Testing Library's wait limit is 3 s (`src/test/setup.ts`) because the first import of a lazy
+  page is slow on a loaded runner. No assertion removed.
+- Live agent 2 renamed "Study AssistantMina" → **"Study Assistant Mina"** through
+  `PATCH /api/agents/2` on the live village (audit `agent.updated`), with a temporary session row
+  that was deleted afterwards. No SQL write.
+- Bangla work verbs (D-OWN-04) and Strict / Discuss modes (D-OWN-05): recorded as **planned for
+  M9**; not built.
+- Not checked in a real browser by the assistant: the "Loading…" moment when a page chunk loads.
+
 ## How to test Gemini (owner, with a real key)
 1. Get a key: open https://aistudio.google.com → sign in → **Get API key** → **Create API key**.
    Copy it. Free tier: Google may use what you send to improve its products — do not send

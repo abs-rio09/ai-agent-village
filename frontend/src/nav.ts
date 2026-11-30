@@ -7,8 +7,7 @@
 // M13 Messenger. Pages up to BUILT_MILESTONE exist today; every other page renders an honest
 // "Coming in M<n>" placeholder with no data.
 // The old "Agent Chat" page is gone: the Chat home talks to agents with @mentions (M6 Chat C).
-// Communication History has no v2 milestone yet; it stays on M9 — an ASSUMPTION, see PROGRESS.md
-// "Needs owner decision".
+// Communication History is M9 (owner decision, 2026-11-30).
 
 import {
   Activity,

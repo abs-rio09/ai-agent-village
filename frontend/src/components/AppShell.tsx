@@ -1,5 +1,5 @@
 import { Ellipsis, LayoutDashboard, ListChecks, LogOut, Menu, MessagesSquare, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
 import type { User, Village } from "../api";
@@ -291,7 +291,16 @@ export default function AppShell({ user, village }: { user: User; village: Villa
           aria-label={page?.label ?? "Page"}
         >
           <div key={location.pathname} className="mx-auto w-full max-w-6xl animate-rise">
-            <Outlet />
+            {/* pages are code-split (React.lazy in App.tsx): the shell stays while one loads */}
+            <Suspense
+              fallback={
+                <p role="status" className="px-2 py-6 text-sm text-mist-400">
+                  Loading…
+                </p>
+              }
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

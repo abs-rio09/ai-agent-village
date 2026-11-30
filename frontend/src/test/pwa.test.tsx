@@ -96,7 +96,7 @@ describe("mobile layout (390 px)", () => {
 
     await user.click(within(sheet).getByRole("link", { name: /^Approvals/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("main")).getByRole("heading", { name: "Approval Center" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("main")).findByRole("heading", { name: "Approval Center" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(within(screen.getByRole("dialog", { name: "All pages" })).getByRole("button", { name: "Close menu" }));
