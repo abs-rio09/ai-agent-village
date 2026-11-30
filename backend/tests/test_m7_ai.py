@@ -20,7 +20,7 @@ from app.ai import brain, ollama
 from app.ai.ollama import OllamaProvider
 from app.ai.providers import ChatTurn, ClaudeProvider, DemoProvider, ProviderError
 from app.api import chat as chat_api
-from app.config import get_settings
+from app.config import Settings, get_settings
 from tests.test_m2_org import api, ok  # noqa: F401  (api is a fixture)
 from tests.test_m6_chat import answer_text, new_chat, say
 
@@ -148,7 +148,8 @@ def test_ollama_stream_request_shape_and_text() -> None:
 
 def test_the_base_url_is_fixed_to_this_pc() -> None:
     assert ollama.BASE_URL == "http://127.0.0.1:11434"
-    assert not hasattr(get_settings(), "ollama_base_url")  # not configurable
+    # not configurable (checked on the class: no data/.env is read here)
+    assert not any("ollama" in name for name in Settings.model_fields)
 
 
 @pytest.mark.parametrize(

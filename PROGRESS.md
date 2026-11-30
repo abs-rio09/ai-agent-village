@@ -1709,7 +1709,13 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
 DEV-M7-B-FINISH (2026-11-30). Commits on `main`:
 `d95c588` test (tasks race), `M7-B: replace Gemini with Ollama local brain (D-AI-01 revised)`,
 `chore: owner decisions applied (docs text, code-split, agent name)`, and this PROGRESS cleanup.
-Push and CI: see the line below (filled in after the push).
+Pushed `ec362fd..842c6ae`. CI run **46433808940**: frontend jobs green, backend **1 failed /
+532 passed** — `test_the_base_url_is_fixed_to_this_pc` called `get_settings()` without the test
+env fixture, so it read the real `data/.env` locally (and passed) but found none on CI. Fixed:
+it now checks `Settings.model_fields` (no `.env` read); shown failing before / passing after
+with `VILLAGE_ENV_FILE=/nonexistent/.env`. The CI run for that fix is named in the next commit.
+- Assistant slip, no harm done: one shell line renamed the real `data/.env` for a moment and the
+  next line renamed it back (same file, mode 600, mtime unchanged; the village kept running).
 - Tests (final run): pytest **532 passed, 1 skipped** (shellcheck not installed); Vitest **248
   passed** (19 files); `npm run build` OK, **no > 500 kB warning**; `bash -n village` OK.
 - Live village: was stopped (stale PID file) at the start. DB backed up (SQLite backup API) to the
