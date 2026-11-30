@@ -17,8 +17,10 @@ it is still too big, items are dropped from the end of the longest list ("… an
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC as _UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -158,3 +160,72 @@ def village_facts(db: Session, now: datetime | None = None, budget: int = BUDGET
         text = render()
     return text
 
+
+
+# ---------------------------------------------------------------- long chats (DEV-CHAT-01)
+#
+# Ollama keeps at most num_ctx tokens: the prompt AND the answer. When a prompt is longer, Ollama
+# silently drops its BEGINNING — the persona and the village facts — and the model starts making
+# things up. So the history is fitted here first: the system prompt (persona + facts, itself
+# capped by BUDGET_TOKENS) is never trimmed; the oldest messages are dropped first; the newest
+# message (the question being answered) is always kept, cut in the middle only when it alone is
+# too long. The estimate is the cautious `estimate_tokens`.
+
+MESSAGE_OVERHEAD = 8  # tokens per message for the chat template (role markers, separators)
+SAFETY_MARGIN = 64
+CUT_MARK = "\n[… part of this message was left out: too long for the local model …]\n"
+
+
+@dataclass(frozen=True)
+class Fitted:
+    history: tuple[Any, ...]
+    dropped: int  # older messages left out
+    cut: bool  # the newest message itself had to be shortened
+
+
+def history_budget(system: str, num_ctx: int, reserve: int) -> int:
+    """Tokens left for the conversation once the system prompt and the answer are counted."""
+    return num_ctx - reserve - estimate_tokens(system) - MESSAGE_OVERHEAD - SAFETY_MARGIN
+
+
+def _cut_middle(text: str, budget: int) -> str:
+    """`text` shortened to about `budget` tokens: its start and its end (a question is often at
+    the end of a long paste), with a mark where the middle was."""
+    if estimate_tokens(text) <= budget:
+        return text
+    keep = max(budget - estimate_tokens(CUT_MARK), 16)
+    low, high = 0, len(text)
+    while low < high:  # the longest head+tail (60/40) that fits
+        middle = (low + high + 1) // 2
+        head, tail = text[: middle * 6 // 10], text[len(text) - (middle - middle * 6 // 10) :] if middle else ""
+        if estimate_tokens(head) + estimate_tokens(tail) <= keep:
+            low = middle
+        else:
+            high = middle - 1
+    head = text[: low * 6 // 10]
+    tail = text[len(text) - (low - low * 6 // 10) :] if low else ""
+    return head.rstrip() + CUT_MARK + tail.lstrip()
+
+
+def fit_history(system: str, history: Sequence[Any], num_ctx: int, reserve: int) -> Fitted:
+    """The newest messages of `history` (ChatTurns, oldest first) that fit next to `system` and
+    an answer of `reserve` tokens in `num_ctx`."""
+    budget = history_budget(system, num_ctx, reserve)
+    if not history:
+        return Fitted((), 0, False)
+    kept: list[Any] = []
+    used = 0
+    for turn in reversed(history):
+        cost = estimate_tokens(turn.content) + MESSAGE_OVERHEAD
+        if kept and used + cost > budget:
+            break
+        kept.append(turn)
+        used += cost
+    kept.reverse()
+    newest = kept[-1]
+    cut = False
+    if estimate_tokens(newest.content) + MESSAGE_OVERHEAD > budget:  # only the question is left, and it is too long
+        newest = replace(newest, content=_cut_middle(newest.content, budget - MESSAGE_OVERHEAD))
+        kept[-1] = newest
+        cut = True
+    return Fitted(tuple(kept), len(history) - len(kept), cut)

@@ -1796,6 +1796,16 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   check is once a minute); one that came due while the server was stopped fired at once on start;
   another restart → still no duplicate. Toast + browser notification **not checked in a real
   browser** (Vitest only). pytest 613 passed + 1 skipped, Vitest 274 passed, build OK.
+  Commit `cc83f31`, CI run **46495131094**: all 3 jobs green.
+- **DEV-CHAT-01 — long chat safety.** `fit_history` (`app/ai/context.py`): the system prompt
+  (persona + facts) is never trimmed; the oldest of the last-6 messages are dropped until history +
+  system + the 512-token answer fit in num_ctx 2048 (cautious token estimate + 64 margin); the
+  newest question is always kept, cut in the middle (head + tail, with a mark) only if it alone is
+  too long. Logged when it trims. **Real check against qwen2.5:1.5b**: a long chat sent unfitted
+  was 1801 real prompt tokens (no room left for the answer); fitted, 1256 real tokens (estimate
+  1435, so the estimate errs on the safe side). Side finding for DEV-QA-01: in that synthetic test
+  the model answered "There are no open tasks." although the facts listed 10. pytest 620 passed +
+  1 skipped, Vitest 274 passed, build OK.
 
 ## In progress
 - Nothing half-done. DEV-WRAP-01 (docs only) is committed; the next code work is DEV-TASK-01
