@@ -1737,7 +1737,7 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
 
 ## Last session
 DEV-UI-01 (2026-11-30): Claude-style chat home layout, frontend only — see "DEV-UI-01" above.
-Vitest 254 passed, build OK; CI run in the commit after it.
+Vitest 254 passed, build OK. Commit `ca4ede0`, pushed; CI run **46438510836**: all 3 jobs green.
 
 ## Session before last (DEV-M7-B-FINISH, 2026-11-30)
 DEV-M7-B-FINISH (2026-11-30). Commits on `main`:
