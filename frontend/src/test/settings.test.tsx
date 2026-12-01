@@ -172,3 +172,20 @@ describe("Settings → Daily brief (DEV-M9-A)", () => {
     expect(callsTo("PUT /api/preferences")[1]?.json).toEqual({ brief_on: false });
   });
 });
+
+describe("Settings → Feedback & feature ideas (DEV-M9-C)", () => {
+  it("saves an idea and links the Markdown export", async () => {
+    const all = routes([THIS]);
+    all["POST /api/feedback/ideas"] = { status: 201, body: { id: 3, text: "weekly summary", created_at: "2026-12-01T00:00:00Z" } };
+    const { callsTo } = mockFetch(all);
+    const user = renderApp("/settings");
+    const section = await screen.findByRole("region", { name: "Feedback and ideas" });
+    await user.type(within(section).getByLabelText("New feature idea"), "weekly summary");
+    await user.click(within(section).getByRole("button", { name: "Save idea" }));
+    expect(await within(section).findByRole("status")).toHaveTextContent("Idea #3 saved.");
+    expect(callsTo("POST /api/feedback/ideas")[0]?.json).toEqual({ text: "weekly summary" });
+    const link = within(section).getByRole("link", { name: /Export feedback \+ feature ideas \(\.md\)/ });
+    expect(link).toHaveAttribute("href", "/api/feedback/export.md");
+    expect(link).toHaveAttribute("download");
+  });
+});

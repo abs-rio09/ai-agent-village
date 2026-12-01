@@ -12,6 +12,7 @@ One line per piece of work. The details, tests and known limits of each are in
 - **DEV-WORK-04** — failed tasks show a one-line reason and a Retry button (a new, linked attempt with the same input).
 - **DEV-M9-A** — daily brief at 08:00 (changeable, can be off) as one chat card: due today, overdue, open, failed since yesterday, approvals; never twice a day.
 - **DEV-M9-B** — "remember that …" saves a personal memory the AI brain can see (5 newest); "forget …" deletes one after a "yes".
+- **DEV-M9-C** — 👍/👎 on answers and agent results, feature ideas ("idea: …"), Settings → Export feedback + ideas (.md); migration 0016.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 

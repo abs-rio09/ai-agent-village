@@ -9,6 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { api, errorMessage, isConnectionError, onServerReached, type BrainChoice, type ChatMessage, type ChatSearchHit, type Conversation, type OverviewStats } from "../api";
 import { Dialog } from "../components/Dialog";
 import Markdown from "../components/Markdown";
+import { Thumbs } from "../components/Thumbs";
 import { ChatTaskCard } from "../components/ChatTaskCard";
 import { Button, ErrorBanner, cx } from "../components/ui";
 import { useIsMobile } from "../hooks";
@@ -230,7 +231,11 @@ function ConversationList({
 
 // ---------------------------------------------------------------- messages
 
-function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content" | "provider" | "model" | "task_id"> & { streaming?: boolean } }) {
+function MessageView({
+  message,
+}: {
+  message: Pick<ChatMessage, "role" | "content" | "provider" | "model" | "task_id"> & { streaming?: boolean; id?: number; rating?: number | null };
+}) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -260,6 +265,11 @@ function MessageView({ message }: { message: Pick<ChatMessage, "role" | "content
         <Markdown text={message.content} />
       )}
       {message.task_id !== null && <ChatTaskCard taskId={message.task_id} />}
+      {message.id !== undefined && !message.streaming && (
+        <div className="mt-1">
+          <Thumbs target="chat_message" targetId={message.id} initial={message.rating} />
+        </div>
+      )}
     </div>
   );
 }

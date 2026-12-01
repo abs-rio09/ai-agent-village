@@ -12,6 +12,7 @@ import { Link } from "react-router";
 
 import { api, errorMessage, type AgentLocation, type MemoryScope, type Task, type TaskDetail } from "../api";
 import Markdown from "./Markdown";
+import { Thumbs } from "./Thumbs";
 import { Button } from "./ui";
 
 const HELD = ["reminder", "general"];
@@ -222,6 +223,9 @@ export function TaskResult({ task, childOnly = false }: { task: TaskDetail; chil
           </button>
         )}
         {isKeepable(source) && <ResultActions task={source} title={task.title} />}
+        <span className="ml-auto">
+          <Thumbs target="task" targetId={source.id} load />
+        </span>
       </div>
     </div>
   );

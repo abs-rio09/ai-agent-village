@@ -1,5 +1,5 @@
-import { Eye, LogOut, MonitorSmartphone, Sunrise } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Download, Eye, Lightbulb, LogOut, MonitorSmartphone, Sunrise } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { api, errorMessage, type DeviceSession } from "../api";
 import AiBrain from "../components/AiBrain";
@@ -230,6 +230,58 @@ function DailyBrief({ timezone }: { timezone?: string }) {
   );
 }
 
+/** DEV-M9-C: the owner's feature ideas, and everything rated, as one Markdown file for Claude Code. */
+function FeedbackExport() {
+  const [idea, setIdea] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (idea.trim().length < 3) return setError("Write the idea in a few words.");
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await api.addIdea(idea.trim());
+      setIdea("");
+      setNotice(`Idea #${saved.id} saved.`);
+    } catch (cause) {
+      setError(errorMessage(cause, "The idea could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel space-y-3 p-5" aria-label="Feedback and ideas">
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-mist-50">
+        <Lightbulb size={18} aria-hidden="true" className="text-river-300" />
+        Feedback &amp; feature ideas
+      </h2>
+      <p className="max-w-2xl text-sm text-mist-400">
+        Your 👍 / 👎 on answers and agent results, and your feature ideas (here, or “idea: …” in the chat), in one Markdown
+        file — written so you can hand it to Claude Code.
+      </p>
+      <form onSubmit={(event) => void save(event)} className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0 flex-1 text-sm text-mist-200" htmlFor="idea-text">
+          New feature idea
+          <input id="idea-text" className="input mt-1 block w-full" maxLength={2000} value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="for example: a weekly study summary" />
+        </label>
+        <Button size="sm" type="submit" busy={busy}>
+          Save idea
+        </Button>
+      </form>
+      <a href="/api/feedback/export.md" download className="inline-flex items-center gap-1.5 text-sm font-medium text-lantern-300 hover:underline">
+        <Download size={14} aria-hidden="true" /> Export feedback + feature ideas (.md)
+      </a>
+      {notice && <p role="status" className="text-xs text-paddy-300">{notice}</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </section>
+  );
+}
+
 export default function SettingsPage({ timezone }: { timezone?: string }) {
   const { show_upcoming: showUpcoming } = usePreferences();
   return (
@@ -245,6 +297,7 @@ export default function SettingsPage({ timezone }: { timezone?: string }) {
       />
       <AiBrain />
       <DailyBrief timezone={timezone} />
+      <FeedbackExport />
       <UpcomingFeatures />
       <DevicesAndSessions timezone={timezone} />
     </div>

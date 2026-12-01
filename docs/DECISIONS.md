@@ -277,3 +277,19 @@ Choices made while switching D-AI-01 to Ollama (nothing here changes a fixed dec
   PARTLY DONE / NOT DONE line is written by the system: the model's own "STATUS: NOT DONE" fails the
   task with its reason; a cut answer (`done_reason=length`) is PARTLY DONE; an Ollama error fails the
   task with "NOT DONE — <plain reason>".
+- **D-WORK-03 — Recurring reminders are schedules:** a reminder schedule is a custom `schedule` row
+  (`action='reminder'`) owned by the Central Manager; weekly = `trigger_type='daily'` + `weekday`
+  (no CHECK change, no table rebuild). Each occurrence is one held reminder task (UNIQUE run key);
+  the earlier occurrence, if it fired and is still open, is CANCELLED with the reason — never marked
+  done. Shortest repeat: 5 minutes. A clear "every …" message without "remind me" is a reminder too.
+- **D-WORK-04 — Retry = a new task:** the FAILED task is never reopened (the transition table stays
+  as it is); the new attempt copies the input minus the old attempt's routing/result keys.
+- **D-M9A-01 — Daily brief in its own chat "Daily brief"**, by rule from the database (no AI), at most
+  one per day (`app_meta` "brief.last_day" claimed first), skipped when all counts are 0; 08:00 by
+  default, changeable (and switchable off) in Settings. The "max 3 suggestions a day" rule of
+  ASSISTANT.md §8 is not built yet: the brief is the only scheduler-made message.
+- **D-M9B-01 — "remember that …" saves to VILLAGE memory** (the owner's personal memories = VILLAGE
+  scope, written by the Chairman); the brain sees the 5 newest (≤120 chars each, inside the 600-token
+  facts budget). "forget …" asks and deletes only after "yes" in the same chat within 10 minutes.
+- **D-M9C-01 — Feedback table (0016):** one rating per answer/task, ideas without a target; no foreign
+  keys (feedback outlives what it rates). Export = one Markdown file for Claude Code.

@@ -583,3 +583,30 @@ class ChatMessage(Base):
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agent.id", ondelete="SET NULL"), nullable=True)
     task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------- feedback (DEV-M9-C, 0016)
+#
+# 👍/👎 on one assistant answer or one task (one rating each), or a feature idea (no target).
+# No foreign keys: feedback outlives what it rates (the export says "(deleted)").
+
+
+class Feedback(Base):
+    __tablename__ = "feedback"
+    __table_args__ = (
+        CheckConstraint("target IN ('chat_message', 'task', 'idea')", name="ck_feedback_target"),
+        CheckConstraint(
+            "(target = 'idea' AND target_id IS NULL AND rating IS NULL) OR "
+            "(target != 'idea' AND target_id IS NOT NULL AND rating IN (-1, 1))",
+            name="ck_feedback_shape",
+        ),
+        Index("uq_feedback_target", "target", "target_id", unique=True, sqlite_where=text("target != 'idea'")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)

@@ -96,6 +96,7 @@ class ChatMessageOut(BaseModel):
     agent_id: int | None
     task_id: int | None
     created_at: datetime
+    rating: int | None = None  # DEV-M9-C: the owner's 👍 (1) / 👎 (-1) on an assistant answer
 
 
 class SearchHit(BaseModel):
@@ -180,8 +181,11 @@ def list_messages(conversation_id: int, db: Session = Depends(get_session)) -> l
         select(ChatMessage)
         .where(ChatMessage.conversation_id == conversation_id)
         .order_by(ChatMessage.created_at, ChatMessage.id)
-    ).scalars()
-    return [message_out(row) for row in rows]
+    ).scalars().all()
+    from app.api.feedback import ratings_for  # here: feedback imports the models only
+
+    ratings = ratings_for(db, "chat_message", [row.id for row in rows if row.role == "assistant"])
+    return [message_out(row).model_copy(update={"rating": ratings.get(row.id)}) for row in rows]
 
 
 # ---------------------------------------------------------------- search

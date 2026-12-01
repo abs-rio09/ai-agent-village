@@ -216,6 +216,7 @@ _WORK = re.compile(
     re.I,
 )
 _MENTION = re.compile(r"(?<![\w@])@(\S+)")
+_IDEA = re.compile(r"^\s*(?:feature\s+)?idea\s*:\s*(.{3,2000})$", re.I | re.S)
 _NAME_END = re.compile(r"^(?:$|[\s,.:;!?)\]'\"-])")
 
 
@@ -514,6 +515,12 @@ def give_work(db: Session, text: str, username: str, conversation_id: int) -> An
     kept = remember.handle(db, text, conversation_id, username)
     if kept is not None:
         return Answer(kept.text)
+    if found := _IDEA.match(text):  # DEV-M9-C: "idea: …" → the exportable feature backlog
+        from app.api.feedback import save_idea  # here: app.api imports this module
+
+        idea = save_idea(db, found.group(1), username, "chat")
+        db.commit()
+        return Answer(f"Idea **#{idea.id}** saved to your feature ideas. Settings → “Export feedback + feature ideas (.md)” collects them for Claude Code. Nothing in the village changed.")
     mention = find_mention(db, text)
     if mention is not None:
         if mention.agent is not None:

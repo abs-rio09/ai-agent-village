@@ -101,7 +101,7 @@ def test_0013_upgrade_and_downgrade(env: Path) -> None:
     assert "due_at" not in {row[1] for row in rows("PRAGMA table_info('task')")}
     assert {"task", "approval", "agent_message"} <= {name for (name,) in rows("SELECT name FROM sqlite_master WHERE type = 'table'")}
     command.upgrade(config, "head")
-    assert check()["current"] == "0015"  # 0014 (DEV-TASK-02) task.reminded_at, 0015 (DEV-WORK-03) schedule reminders
+    assert check()["current"] == "0016"  # 0014 task.reminded_at, 0015 schedule reminders, 0016 feedback
 
 
 # ---------------------------------------------------------------- chat

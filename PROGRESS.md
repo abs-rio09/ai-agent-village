@@ -1964,6 +1964,17 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   "forget my NLP exam" → asked; "yes" → deleted; "When is my NLP exam?" → "I don't see that in
   the village." Tests: `test_m9b_remember.py`.
 
+- **DEV-M9-C — feedback.** Migration **0016** (`feedback` table: one rating per chat answer or task,
+  partial UNIQUE index; ideas have no target). 👍/👎 under every assistant answer in the chat (the
+  rating comes with `GET …/messages`) and on every agent result block; clicking again removes it.
+  Feature ideas: "idea: …" in the chat, or Settings → **Feedback & feature ideas**. Settings →
+  **"Export feedback + feature ideas (.md)"** downloads `GET /api/feedback/export.md`: counts, 👎
+  first (with the owner's question and the answer / the task result), 👍, then the ideas — written
+  for Claude Code. Feedback changes nothing else. **Real check (scratch, API only):** 👍 on a chat
+  answer, 👎 on task #1, "idea: …" in the chat → the export listed 👎 (with the agent's result), 👍
+  (with the owner's question) and the idea. The buttons were **not clicked in a browser** (Vitest
+  only). Tests: `test_m9c_feedback.py`, `feedback.test.tsx`.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 

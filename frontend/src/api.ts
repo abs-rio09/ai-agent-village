@@ -646,6 +646,8 @@ export interface ChatMessage {
   agent_id: number | null;
   task_id: number | null;
   created_at: string;
+  /** DEV-M9-C: the owner's 👍 (1) / 👎 (-1) on an assistant answer; null = none. */
+  rating?: number | null;
 }
 
 export interface ChatSearchHit {
@@ -1080,6 +1082,11 @@ export const api = {
   // AI brain (M7)
   aiSettings: () => request<AiSettings>("GET", "/api/ai/settings"),
   preferences: () => request<Preferences>("GET", "/api/preferences"),
+  // feedback (DEV-M9-C)
+  rate: (target: "chat_message" | "task", targetId: number, rating: 1 | -1 | 0) =>
+    request<{ target: string; target_id: number; rating: number | null }>("PUT", "/api/feedback", { target, target_id: targetId, rating }),
+  taskRating: (taskId: number) => request<{ rating: number | null }>("GET", `/api/feedback/task/${taskId}`),
+  addIdea: (text: string) => request<{ id: number; text: string; created_at: string }>("POST", "/api/feedback/ideas", { text }),
   setPreferences: (change: Partial<Preferences>) => request<Preferences>("PUT", "/api/preferences", change),
   setBrain: (brain: BrainChoice) => request<AiSettings>("PUT", "/api/ai/brain", { brain }),
   setOllamaModel: (model: string) => request<AiSettings>("PUT", "/api/ai/ollama-model", { model }),

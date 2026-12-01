@@ -693,7 +693,7 @@ def test_every_m2_route_needs_a_session(api: TestClient) -> None:
     # nothing M2 added is public, and nothing was added that this test does not know about
     m1_routes = {("GET", "/api/village"), ("GET", "/api/auth/me"), ("POST", "/api/auth/logout")}
     # later routes have the same check in their own test files (M3, DEV-APP-01, M4, M6, M6 Chat, M7-A)
-    later = ("/api/agent", "/api/tasks", "/api/auth/sessions", "/api/tools", "/api/audit", "/api/approvals", "/api/memory", "/api/schedules", "/api/activity", "/api/map", "/api/events", "/api/documents", "/api/chat", "/api/ai", "/api/preferences")
+    later = ("/api/agent", "/api/tasks", "/api/auth/sessions", "/api/tools", "/api/audit", "/api/approvals", "/api/memory", "/api/schedules", "/api/activity", "/api/map", "/api/events", "/api/documents", "/api/chat", "/api/ai", "/api/preferences", "/api/feedback")
     m2_and_before = {route for route in routes if route[1] not in PUBLIC_PATHS and not route[1].startswith(later)}
     assert m2_and_before == NEW_ROUTES | m1_routes
     for method, template in sorted(NEW_ROUTES):
