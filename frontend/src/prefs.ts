@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { api, type Preferences } from "./api";
 
-export const DEFAULT_PREFERENCES: Preferences = { show_upcoming: false };
+export const DEFAULT_PREFERENCES: Preferences = { show_upcoming: false, brief_on: true, brief_time: "08:00" };
 
 let current: Preferences | null = null;
 let loading: Promise<void> | null = null;

@@ -952,6 +952,10 @@ async function streamChat(conversationId: number, content: string, handlers: Cha
 export interface Preferences {
   /** Show pages and options that are not built yet ("Coming in M<n>"). Off by default. */
   show_upcoming: boolean;
+  /** DEV-M9-A: post the daily brief in the chat (on by default) … */
+  brief_on: boolean;
+  /** … at this time, "HH:MM" in the village's timezone (default 08:00). */
+  brief_time: string;
 }
 
 export const api = {

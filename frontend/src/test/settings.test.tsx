@@ -150,3 +150,25 @@ describe("Settings → Show upcoming features (DEV-UX-02)", () => {
     expect(ALL_PAGES.filter((page) => !isBuilt(page)).length).toBeGreaterThan(0);
   });
 });
+
+describe("Settings → Daily brief (DEV-M9-A)", () => {
+  it("shows the time and saves a new one; switching it off disables the time", async () => {
+    const all = routes([THIS]);
+    all["GET /api/preferences"] = { body: { show_upcoming: false, brief_on: true, brief_time: "08:00" } };
+    all["PUT /api/preferences"] = (init) => ({ body: { show_upcoming: false, brief_on: true, brief_time: "08:00", ...(JSON.parse(String(init?.body)) as object) } });
+    const { callsTo } = mockFetch(all);
+    const user = renderApp("/settings");
+    const section = await screen.findByRole("region", { name: "Daily brief" });
+    const time = within(section).getByLabelText(/^Time/);
+    await waitFor(() => expect(time).toHaveValue("08:00"));
+    expect(within(section).getByRole("button", { name: "Save time" })).toBeDisabled(); // unchanged
+    await user.clear(time);
+    await user.type(time, "21:30");
+    await user.click(within(section).getByRole("button", { name: "Save time" }));
+    expect(await within(section).findByRole("status")).toHaveTextContent("Saved: the brief comes at 21:30.");
+    expect(callsTo("PUT /api/preferences")[0]?.json).toEqual({ brief_time: "21:30" });
+    await user.click(within(section).getByRole("checkbox", { name: "Post the daily brief" }));
+    await waitFor(() => expect(time).toBeDisabled());
+    expect(callsTo("PUT /api/preferences")[1]?.json).toEqual({ brief_on: false });
+  });
+});

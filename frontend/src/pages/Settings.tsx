@@ -1,4 +1,4 @@
-import { Eye, LogOut, MonitorSmartphone } from "lucide-react";
+import { Eye, LogOut, MonitorSmartphone, Sunrise } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, errorMessage, type DeviceSession } from "../api";
@@ -176,6 +176,60 @@ function UpcomingFeatures() {
   );
 }
 
+/** DEV-M9-A: when the daily brief comes, or none at all. */
+function DailyBrief({ timezone }: { timezone?: string }) {
+  const prefs = usePreferences();
+  const [time, setTime] = useState(prefs.brief_time);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => setTime(prefs.brief_time), [prefs.brief_time]);
+
+  async function save(change: { brief_on?: boolean; brief_time?: string }) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await api.setPreferences(change);
+      publishPreferences(saved);
+      setNotice(saved.brief_on ? `Saved: the brief comes at ${saved.brief_time}.` : "Saved: no daily brief.");
+    } catch (cause) {
+      setError(errorMessage(cause, "The setting could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel space-y-3 p-5" aria-label="Daily brief">
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-mist-50">
+        <Sunrise size={18} aria-hidden="true" className="text-river-300" />
+        Daily brief
+      </h2>
+      <p className="max-w-2xl text-sm text-mist-400">
+        Once a day, one card in the chat “Daily brief”: what is due today, what is overdue, how many tasks are open, what failed
+        since yesterday and what waits for your approval — counted from the village database, no AI. Nothing to say, no card.
+      </p>
+      <label className="flex items-center gap-3 text-sm text-mist-100">
+        <input type="checkbox" checked={prefs.brief_on} disabled={busy} onChange={(event) => void save({ brief_on: event.target.checked })} />
+        Post the daily brief
+      </label>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-sm text-mist-200" htmlFor="brief-time">
+          Time ({timezone ?? "village time"})
+          <input id="brief-time" type="time" className="input mt-1 block w-32" value={time} disabled={busy || !prefs.brief_on} onChange={(event) => setTime(event.target.value)} />
+        </label>
+        <Button size="sm" busy={busy} disabled={!prefs.brief_on || !/^\d{2}:\d{2}$/.test(time) || time === prefs.brief_time} onClick={() => void save({ brief_time: time })}>
+          Save time
+        </Button>
+      </div>
+      {notice && <p role="status" className="text-xs text-paddy-300">{notice}</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </section>
+  );
+}
+
 export default function SettingsPage({ timezone }: { timezone?: string }) {
   const { show_upcoming: showUpcoming } = usePreferences();
   return (
@@ -190,6 +244,7 @@ export default function SettingsPage({ timezone }: { timezone?: string }) {
         }
       />
       <AiBrain />
+      <DailyBrief timezone={timezone} />
       <UpcomingFeatures />
       <DevicesAndSessions timezone={timezone} />
     </div>

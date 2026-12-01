@@ -9,11 +9,11 @@ from tests.test_m6_chat import rows
 
 
 def test_show_upcoming_is_off_by_default_and_can_be_switched(api: TestClient) -> None:  # noqa: F811
-    assert ok(api.get("/api/preferences")) == {"show_upcoming": False}
-    assert ok(api.put("/api/preferences", json={"show_upcoming": True})) == {"show_upcoming": True}
-    assert ok(api.get("/api/preferences")) == {"show_upcoming": True}
-    assert ok(api.put("/api/preferences", json={})) == {"show_upcoming": True}  # nothing changes
-    assert ok(api.put("/api/preferences", json={"show_upcoming": False})) == {"show_upcoming": False}
+    assert ok(api.get("/api/preferences"))["show_upcoming"] is False
+    assert ok(api.put("/api/preferences", json={"show_upcoming": True}))["show_upcoming"] is True
+    assert ok(api.get("/api/preferences"))["show_upcoming"] is True
+    assert ok(api.put("/api/preferences", json={}))["show_upcoming"] is True  # nothing changes
+    assert ok(api.put("/api/preferences", json={"show_upcoming": False}))["show_upcoming"] is False
     assert rows("SELECT COUNT(*) FROM audit_log WHERE action = 'settings.preferences'") == [(2,)]
 
 

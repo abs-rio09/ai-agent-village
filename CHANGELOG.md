@@ -10,6 +10,7 @@ One line per piece of work. The details, tests and known limits of each are in
 - **DEV-WORK-02** — "Save as note" (memory, scope of your choice) and "Download .md" on every finished agent result.
 - **DEV-WORK-03** — recurring reminders from the chat ("every day at 9pm", "every Monday at 8am", "every 2 hours"), one firing per occurrence, pause/delete in Schedules; migration 0015.
 - **DEV-WORK-04** — failed tasks show a one-line reason and a Retry button (a new, linked attempt with the same input).
+- **DEV-M9-A** — daily brief at 08:00 (changeable, can be off) as one chat card: due today, overdue, open, failed since yesterday, approvals; never twice a day.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 

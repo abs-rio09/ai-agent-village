@@ -15,9 +15,10 @@ same audit log as a request typed by the Chairman.
 
 Built-in schedules: "Agent health check" (every 10 minutes) and "Daily report" (21:00).
 
-One system job lives beside them in an in-memory job store (not a schedule row, not counted as a
-schedule job): "system:reminders" runs app.reminders.check every minute and once at start, so
-reminders that came due while the village was stopped fire right away (DEV-TASK-02).
+Two system jobs live beside them in an in-memory job store (not schedule rows, not counted as
+schedule jobs), each run every minute and once at start: "system:reminders" (app.reminders.check:
+reminders that came due while the village was stopped fire right away, DEV-TASK-02) and
+"system:brief" (app.brief.check: the daily brief, at most once a day, DEV-M9-A).
 """
 
 from __future__ import annotations
@@ -305,6 +306,7 @@ def fire(schedule_id: int) -> None:
 
 SYSTEM_STORE = "system"
 REMINDER_JOB = "system:reminders"
+BRIEF_JOB = "system:brief"  # DEV-M9-A: the daily brief, checked every minute (app.brief)
 
 
 def job_id(schedule_id: int) -> str:
@@ -354,6 +356,15 @@ class VillageScheduler:
             name="Reminders",
             jobstore=SYSTEM_STORE,
             next_run_time=datetime.now(UTC),  # at once: reminders missed while stopped fire now
+            replace_existing=True,
+        )
+        self._scheduler.add_job(
+            "app.brief:check",
+            trigger=IntervalTrigger(minutes=1, timezone=tz),
+            id=BRIEF_JOB,
+            name="Daily brief",
+            jobstore=SYSTEM_STORE,
+            next_run_time=datetime.now(UTC),  # at once: a village started after the brief time still gets it
             replace_existing=True,
         )
         log.info("scheduler started: %s job(s), timezone %s", len(self._scheduler.get_jobs()), tz.key)

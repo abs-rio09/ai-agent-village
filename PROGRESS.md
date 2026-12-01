@@ -1936,6 +1936,19 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   a second restart at 04:26:35 created and fired nothing new. 3 reminder posts in the chat for 3
   occurrences.
 
+- **DEV-M9-A — daily brief.** New `app/brief.py` + a scheduler system job "system:brief" (every
+  minute and once at start, in-memory store like the reminder check). At the owner's time (default
+  **08:00**, village timezone Asia/Dhaka) it posts ONE assistant card in the chat **"Daily brief"**
+  (made on first use): due today, overdue, open tasks, failed since yesterday's brief time (with the
+  one-line reason), pending approvals — counted by rule, no AI. The day is claimed first with a
+  conditional UPDATE of `app_meta` "brief.last_day", so never twice a day (also after restarts); a
+  village started after 08:00 still gets that day's brief once. All counts 0 → skipped (day used
+  up). Settings → **Daily brief**: on/off + time (`pref.brief_on`, `pref.brief_time` via
+  `/api/preferences`, HH:MM checked). **Real check (scratch, real APScheduler):** the
+  village started at 10:18 Dhaka (after 08:00) posted the brief once in a new chat "Daily brief"
+  (overdue 1, open tasks 2, failed 0, approvals 0); three later restarts that day posted nothing
+  more. Tests: `test_m9a_brief.py` (skip, once a day, off, time, new day). Not checked in a browser.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 
