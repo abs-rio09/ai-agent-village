@@ -43,7 +43,11 @@ from app.api.agents import agent_rows_query, location_of
 from app.config import get_settings
 from app.db import get_session_factory, utcnow
 from app.models import Agent, AgentMessage, Approval, AuditLog, ScheduleRun, Task
+from app.ai import work
+from app.ai.providers import ProviderError
+from app.ai.work import OllamaWorker
 from app.providers import AgentContext, AgentReply, TaskContext, ToolRequest, get_provider
+from app.providers.demo import rule_tools
 from app.task_status import (
     ACTIVE,
     ASSIGNED,
@@ -357,7 +361,6 @@ def _work(db: Session, task: Task) -> None:
         db.commit()
         return
 
-    provider = get_provider(agent.provider)
     context = AgentContext(
         display_name=agent.display_name,
         role=agent.role,
@@ -365,13 +368,51 @@ def _work(db: Session, task: Task) -> None:
         system_instructions=agent.system_instructions,
         location=location_of(office, ward, union, upazila).path if office is not None else "",
     )
+    task_context = TaskContext(title=task.title, description=task.description)
+    worker = work_brain(db)
+    if worker is not None:  # DEV-WORK-01: the owner chose Ollama — the agent really writes the result
+        _work_with_ollama(db, task, agent, context, task_context, worker)
+        return
+    provider = get_provider(agent.provider)
     try:
-        reply = _as_reply(provider.reply(context, TaskContext(title=task.title, description=task.description)))
+        reply = _as_reply(provider.reply(context, task_context))
     except Exception as exc:  # noqa: BLE001  (a provider failure must not stop the queue)
         log.warning("task %s: the %s provider failed (%s)", task.id, provider.name, type(exc).__name__)
         _fail(db, task, f"The {provider.name} provider failed ({type(exc).__name__}).")
         return
     _run_tool_calls(db, task, agent, reply.text, reply.tool_calls)
+
+
+def work_brain(db: Session) -> OllamaWorker | None:
+    """The Ollama worker when the owner chose Ollama as the AI brain, else None (Demo)."""
+    from app.ai import brain  # here: app.ai.brain imports app.ai.context, which imports the scheduler
+
+    if brain.choice(db) != "ollama":
+        return None
+    return OllamaWorker(brain.model(db), transport=brain.ollama_transport)
+
+
+def _work_with_ollama(db: Session, task: Task, agent: Agent, context: AgentContext, task_context: TaskContext, worker: OllamaWorker) -> None:
+    """One real model call (≤ 120 s), then the system's DONE / PARTLY DONE / NOT DONE report.
+    Tools are asked for only by the fixed rules (app.providers.demo.rule_tools) and go through
+    call_tool like every other request; a SENSITIVE one waits for the Chairman."""
+    try:
+        result = worker.work(context, task_context)
+    except ProviderError as exc:
+        log.warning("task %s: Ollama could not do it (%s)", task.id, exc.kind)
+        _fail(db, task, work.not_done_error(exc.message))
+        return
+    except Exception as exc:  # noqa: BLE001  (a provider failure must not stop the queue)
+        log.warning("task %s: the Ollama worker failed (%s)", task.id, type(exc).__name__)
+        _fail(db, task, work.not_done_error(f"the local model failed ({type(exc).__name__})."))
+        return
+    task.input = {**(task.input or {}), "worked_by": f"ollama:{result.model}", "work_seconds": round(result.seconds, 1)}
+    if result.outcome == "NOT DONE":
+        _fail(db, task, work.not_done_error(f"{agent.display_name} could not do it: {result.reason}."), output=result.text)
+        return
+    note, calls = rule_tools(task_context)
+    calls = work.with_draft(calls, result.text.split("\n\n---\n")[0])
+    _run_tool_calls(db, task, agent, result.text + note, calls)
 
 
 def _resume(db: Session, task: Task) -> None:

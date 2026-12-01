@@ -79,3 +79,26 @@ describe("Chat task card — reminders (DEV-TASK-02)", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 });
+
+describe("Chat task card — agent result (DEV-WORK-01)", () => {
+  it("shows the delegated agent's result as Markdown, folded when long", async () => {
+    const mina = { id: 7, display_name: "Mina", role: "Study Assistant", is_central_manager: false } as TaskDetail["assigned_agent"];
+    const child = makeTask({ id: 5, kind: "delegated", status: "SUCCEEDED", assigned_agent: mina, output: `## Week plan\n\n- Mon: maths\n\n${"x ".repeat(400)}\n\n---\n**DONE** — Mina wrote it.` });
+    const parent = { ...held(), kind: "request", status: "SUCCEEDED" as const, output: "Central Manager report", children: [child] };
+    mockFetch({ "GET /api/tasks/4": { body: parent } });
+    const user = renderCard();
+    const result = await screen.findByTestId("task-result");
+    expect(result).toHaveTextContent("Result from Mina");
+    expect(screen.getByRole("heading", { name: "Week plan" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+  });
+
+  it("a held reminder shows no result block", async () => {
+    mockFetch({ "GET /api/tasks/4": { body: held({ status: "SUCCEEDED", output: "Personal reminder, kept by the Central Manager" }) } });
+    renderCard();
+    await screen.findByTestId("chat-task-card");
+    await waitFor(() => expect(screen.queryByText(/Loading task/)).not.toBeInTheDocument());
+    expect(screen.queryByTestId("task-result")).not.toBeInTheDocument();
+  });
+});

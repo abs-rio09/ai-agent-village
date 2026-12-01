@@ -1864,6 +1864,23 @@ Overnight run, 2026-12-01/02, one small task per commit (owner's list, in order)
   `./village setup` (→ **0014**), `./village start`, `./village doctor` → **no failures** (Ollama
   reachable, migration 0014, scheduler running). Live log: warm-up loaded qwen2.5:1.5b + prompt in 6.1 s.
 
+## Long-run log (DEV-LONG-01)
+Unattended run, 2026-12-01, owner away. One task per commit, in the owner's order.
+
+- **DEV-WORK-01 — agents do real work with Ollama.** New `app/ai/work.py`: with the AI brain on
+  Ollama, an agent's task (direct `@Agent`, routed request, scheduled) is one non-streamed
+  `/api/chat` call from the agent's role prompt (num_ctx 2048, num_predict 700, 120 s). The system
+  appends **DONE / PARTLY DONE** under the result, or fails the task with **"NOT DONE — reason"**
+  (model said so, Ollama down/timeout/model missing). Demo work unchanged. The Demo tool phrases
+  now live in `rule_tools()` and apply to Ollama work too (a send-message request carries the
+  model's draft into the approval). Central Manager report names the model instead of "[Demo] …
+  No AI model was used". Chat task card + Task Center show a **Result** block (Markdown, folded
+  over 600 chars; for a routed request it is the agent's own result). **Real check, scratch server
+  port 8041, qwen2.5:1.5b** (pytest running in parallel): "@Mina make a 5-day study plan …" →
+  SUCCEEDED in 30.7 s, model reported PARTLY DONE ("exam format and time needed"); "make short
+  revision notes on tokenization" → routed by keyword to Mina, SUCCEEDED in 38.9 s. Not checked in a
+  browser. Known limit: the single task queue waits up to 120 s per task while the model writes.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 
@@ -1900,7 +1917,7 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   database to **0011** and `./village start` left it running on 127.0.0.1:8000.
 - `VILLAGE_SECRET_KEY` is required and generated, but nothing uses it yet (session tokens are
   random and stored hashed). It is reserved for future signing needs.
-- AI: agents' TASKS still use only the Demo provider (since M3). The chat can use Ollama
+- AI: since DEV-WORK-01 agents' TASKS use Ollama when it is the AI brain (else Demo). The chat can use Ollama
   (M7-B; the assistant ran a real Test connection and one real chat answer — **owner check
   pending**). The Anthropic key in the wizard API is only stored; **Anthropic was never
   contacted**; its chat provider is a stub.

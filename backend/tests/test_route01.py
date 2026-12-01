@@ -105,7 +105,10 @@ def test_ai_pick_valid_name_is_used_and_kept_for_the_worker(api: TestClient, mon
 
     asked = len(fake.requests)
     drain()  # the worker uses the stored pick: it does not ask again, and does not fall back
-    assert len(fake.requests) == asked
+    later = [fake.body(index) for index in range(asked, len(fake.requests))]
+    # DEV-WORK-01: the only new call is Mina's own work (her role prompt), never a routing question
+    assert [body["options"]["num_predict"] for body in later] == [700]
+    assert "You are Mina" in later[0]["messages"][0]["content"]
     task = detail(api, done_of(found)["task_id"])
     assert task["status"] == "SUCCEEDED" and task["children"][0]["assigned_agent"]["id"] == mina["id"]
     routing = task["messages"][0]["payload"]["routing"]

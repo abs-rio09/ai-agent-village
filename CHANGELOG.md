@@ -3,6 +3,10 @@
 One line per piece of work. The details, tests and known limits of each are in
 [`PROGRESS.md`](PROGRESS.md); the decisions in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
+## 2026-12-01 (DEV-LONG-01, owner away)
+
+- **DEV-WORK-01** — agents write real task results with Ollama (role prompt, 700 tokens, 120 s); the system adds DONE / PARTLY DONE / NOT DONE; result block on chat cards and in the Task Center.
+
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 
 - `8119959` **DEV-OPS-01** — one PID file per instance (database + port): a scratch `./village` can no longer stop the live village.

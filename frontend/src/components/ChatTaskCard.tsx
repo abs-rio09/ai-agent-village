@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { api, errorMessage, isHeldOpen, type Approval, type TaskDetail } from "../api";
 import { useLive } from "../live";
 import { TaskStatusBadge, formatTime, isActiveStatus } from "./agents";
+import { TaskResult } from "./TaskResult";
 import { Button } from "./ui";
 
 /** Who works on the task: the agent(s) the Central Manager delegated to, else its own agent. */
@@ -109,6 +110,7 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
             </div>
           )}
           {task.status === "FAILED" && task.error && <p className="mt-1 text-xs text-clay-300">{task.error}</p>}
+          <TaskResult task={task} />
           {approval && approval.status === "PENDING" && (
             <div data-testid="chat-approval" className="mt-2 rounded-lg border border-lantern-400/40 bg-lantern-400/5 p-2.5">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-lantern-300">

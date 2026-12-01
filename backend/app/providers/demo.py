@@ -130,6 +130,44 @@ def _one_line(value: str, limit: int = 200) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def rule_tools(task: TaskContext) -> tuple[str, tuple[ToolRequest, ...]]:
+    """The tools a request asks for by the fixed phrases above: (a note for the reply, the calls).
+    Used by Demo and by the Ollama worker (app.ai.work) alike; ("", ()) when none."""
+    request = f"{task.title}\n{task.description}"
+    wanted = _SEND_EXTERNAL.search(request)
+    if wanted is None:
+        if _RECALL.search(request) is not None:
+            note = "\n\nThe request asks what this agent remembers, so it asks to use the tool “Read memory”."
+            return note, (ToolRequest("memory.read", {}, reason="The request asks what is remembered."),)
+        remember = _REMEMBER.search(request)
+        if remember is not None:
+            fact = _one_line(remember.group(1), 1000)
+            note = "\n\nThe request asks to remember something, so this agent asks to use the tool “Write memory” for its own notes."
+            call = ToolRequest(
+                "memory.write",
+                {"scope": "agent", "title": _one_line(fact, 80), "content": fact},
+                reason="The request asks to remember this.",
+            )
+            return note, (call,)
+        return "", ()
+    channel, recipient = wanted.group(1).lower().replace("-", ""), wanted.group(2).lower()
+    note = (
+        "\n\nThe request asks for a message to someone outside the village, so this agent asks to use the "
+        "tool “Send external message”. That tool always needs the Chairman's approval — and even when it is "
+        "approved, nothing is really sent: no connector exists yet."
+    )
+    call = ToolRequest(
+        tool="message.send_external",
+        args={
+            "recipient": recipient,
+            "channel": "message" if channel == "reply" else channel,
+            "body": f"{DEMO_PREFIX} draft, not written by an AI model: {_one_line(task.title, 300)}",
+        },
+        reason=f"The request says: “{_one_line(task.title, 200)}”",
+    )
+    return note, (call,)
+
+
 class DemoProvider(Provider):
     name = "demo"
 
@@ -138,40 +176,10 @@ class DemoProvider(Provider):
 
     def reply(self, agent: AgentContext, task: TaskContext) -> str | AgentReply:
         text = self._outline(agent, task)
-        request = f"{task.title}\n{task.description}"
-        wanted = _SEND_EXTERNAL.search(request)
-        if wanted is None:
-            recall = _RECALL.search(request)
-            if recall is not None:
-                text += "\n\nThe request asks what this agent remembers, so it asks to use the tool “Read memory”."
-                return AgentReply(text=text, tool_calls=(ToolRequest("memory.read", {}, reason="The request asks what is remembered."),))
-            remember = _REMEMBER.search(request)
-            if remember is not None:
-                fact = _one_line(remember.group(1), 1000)
-                text += "\n\nThe request asks to remember something, so this agent asks to use the tool “Write memory” for its own notes."
-                call = ToolRequest(
-                    "memory.write",
-                    {"scope": "agent", "title": _one_line(fact, 80), "content": fact},
-                    reason="The request asks to remember this.",
-                )
-                return AgentReply(text=text, tool_calls=(call,))
+        note, calls = rule_tools(task)
+        if not calls:
             return text  # plain text: no tool is asked for
-        channel, recipient = wanted.group(1).lower().replace("-", ""), wanted.group(2).lower()
-        text += (
-            "\n\nThe request asks for a message to someone outside the village, so this agent asks to use the "
-            "tool “Send external message”. That tool always needs the Chairman's approval — and even when it is "
-            "approved, nothing is really sent: no connector exists yet."
-        )
-        call = ToolRequest(
-            tool="message.send_external",
-            args={
-                "recipient": recipient,
-                "channel": "message" if channel == "reply" else channel,
-                "body": f"{DEMO_PREFIX} draft, not written by an AI model: {_one_line(task.title, 300)}",
-            },
-            reason=f"The request says: “{_one_line(task.title, 200)}”",
-        )
-        return AgentReply(text=text, tool_calls=(call,))
+        return AgentReply(text=text + note, tool_calls=calls)
 
     def _outline(self, agent: AgentContext, task: TaskContext) -> str:
         steps = _PLAYBOOKS.get(agent.template_key or "", _GENERIC_PLAYBOOK)

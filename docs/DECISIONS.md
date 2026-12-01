@@ -264,3 +264,16 @@ Choices made while switching D-AI-01 to Ollama (nothing here changes a fixed dec
   not built now.
 - **D-OWN-05 — Agent modes Strict / Discuss** (ASSISTANT.md §5, mode badges): planned for **M9**,
   not built now.
+
+## DEV-LONG-01 choices (2026-12-01, owner away)
+
+- **D-WORK-01 — One switch for agent work:** when Settings → AI brain is **Ollama**, every agent
+  writes its task results with that model (role prompt = name, role, place, the agent's own
+  instructions); with **Demo** it is the Demo outline as before. The per-agent `provider` field is
+  not used for this (reversible: switching the brain back to Demo restores the old behaviour).
+  Limits: `num_ctx` 2048, `num_predict` 700, 120 s per task, non-streamed, on the worker thread.
+  The model writes text only; tools are still asked for by the fixed Demo phrases and go through
+  `call_tool` (a SENSITIVE send carries the model's draft and waits for approval). The DONE /
+  PARTLY DONE / NOT DONE line is written by the system: the model's own "STATUS: NOT DONE" fails the
+  task with its reason; a cut answer (`done_reason=length`) is PARTLY DONE; an Ollama error fails the
+  task with "NOT DONE — <plain reason>".

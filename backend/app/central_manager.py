@@ -442,7 +442,10 @@ def child_results(children: Sequence[Task], agent_names: dict[int, str]) -> str:
 def final_report(parent: Task, children: Sequence[Task], agent_names: dict[int, str]) -> str:
     """The parent's output: where the request went and what every child task returned."""
     done = [child for child in children if child.status == SUCCEEDED]
-    lines = [f"{DEMO_PREFIX} Central Manager report", f"Request: {parent.title}"]
+    # DEV-WORK-01: a child worked with the local model says so in its input ("ollama:<model>").
+    models = sorted({str((child.input or {}).get("worked_by", "")).removeprefix("ollama:") for child in children} - {""})
+    title = "Central Manager report" if models else f"{DEMO_PREFIX} Central Manager report"
+    lines = [title, f"Request: {parent.title}"]
     for child in children:
         routing = (child.input or {}).get("routing") or {}
         if routing:
@@ -452,9 +455,15 @@ def final_report(parent: Task, children: Sequence[Task], agent_names: dict[int, 
             )
     lines.append(f"Delegated tasks: {len(done)} succeeded, {len(children) - len(done)} not completed")
     lines += ["", child_results(children, agent_names)]
-    lines += [
-        "",
-        "The Central Manager did not do this work itself: it routed the request by keywords and collected the "
-        "result. No AI model was used and the result was not checked.",
-    ]
+    if models:
+        closing = (
+            "The Central Manager did not do this work itself: it routed the request and collected the result. "
+            f"The result was written by the local model ({', '.join(models)}) and was not checked by a person."
+        )
+    else:
+        closing = (
+            "The Central Manager did not do this work itself: it routed the request by keywords and collected the "
+            "result. No AI model was used and the result was not checked."
+        )
+    lines += ["", closing]
     return "\n".join(lines)
