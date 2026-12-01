@@ -29,12 +29,12 @@ from sqlalchemy.orm import ORMExecuteState, Session
 
 log = logging.getLogger("village.live")
 
-TOPICS = ("tasks", "approvals", "agents", "org", "activity", "documents", "chat")
+TOPICS = ("tasks", "approvals", "agents", "org", "activity", "documents", "chat", "schedules")
 MIN_INTERVAL = 0.25  # seconds between two hints of the same topic
 MAX_STREAMS = 20
 
 # Which topics a write to a table touches. Tables that are not here (sessions, memory,
-# schedules, templates of the structure, …) publish nothing.
+# templates of the structure, …) publish nothing.
 TABLE_TOPICS: dict[str, tuple[str, ...]] = {
     "task": ("tasks", "activity"),
     "agent_message": ("tasks",),
@@ -50,6 +50,8 @@ TABLE_TOPICS: dict[str, tuple[str, ...]] = {
     "document": ("documents",),
     "conversation": ("chat",),
     "chat_message": ("chat",),
+    # DEV-WORK-03: a reminder schedule made in the chat must show up on the Schedules page
+    "schedule": ("schedules",),
 }
 
 

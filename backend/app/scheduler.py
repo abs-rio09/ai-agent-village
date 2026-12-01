@@ -28,13 +28,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import get_engine, get_session_factory, utcnow
 from app.models import Agent, Schedule, ScheduleRun, Task, Village
-from app.task_status import ACTIVE, ASSIGNED, QUEUED
+from app.task_status import ACTIVE, ASSIGNED, CANCELLED, QUEUED
 
 log = logging.getLogger("village.scheduler")
 
@@ -58,6 +58,8 @@ BUILTIN_SCHEDULES: dict[str, tuple[str, str, str, int | None, str | None]] = {
         "21:00",
     ),
 }
+WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+REMINDER_ACTION = "reminder"  # schedule.action of a recurring reminder (DEV-WORK-03)
 MIN_INTERVAL_MINUTES = 1
 MAX_INTERVAL_MINUTES = 7 * 24 * 60
 MAX_CUSTOM_SCHEDULES = 50
@@ -93,7 +95,11 @@ def scheduled_time(schedule: Schedule, now: datetime, tz: ZoneInfo) -> datetime:
     hour, minute = _clock(schedule.daily_time or "00:00")
     local = (now + _SLACK).replace(tzinfo=UTC).astimezone(tz)
     run = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if run > local:
+    if schedule.weekday is not None:  # weekly (DEV-WORK-03): the latest such weekday
+        run -= timedelta(days=(run.weekday() - schedule.weekday) % 7)
+        if run > local:
+            run -= timedelta(days=7)
+    elif run > local:
         run -= timedelta(days=1)
     return run.astimezone(UTC).replace(tzinfo=None)
 
@@ -110,13 +116,19 @@ def next_run_time(schedule: Schedule, now: datetime, tz: ZoneInfo) -> datetime |
     hour, minute = _clock(schedule.daily_time or "00:00")
     local = now.replace(tzinfo=UTC).astimezone(tz)
     run = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if run <= local:
+    if schedule.weekday is not None:  # weekly: the next such weekday
+        run += timedelta(days=(schedule.weekday - run.weekday()) % 7)
+        if run <= local:
+            run += timedelta(days=7)
+    elif run <= local:
         run += timedelta(days=1)
     return run.astimezone(UTC).replace(tzinfo=None)
 
 
 def describe_trigger(schedule: Schedule) -> str:
     if schedule.trigger_type == "daily":
+        if schedule.weekday is not None:
+            return f"every {WEEKDAY_NAMES[schedule.weekday % 7]} at {schedule.daily_time}"
         return f"every day at {schedule.daily_time}"
     minutes = schedule.interval_minutes or 1
     if minutes % 1440 == 0:
@@ -188,6 +200,8 @@ def _new_task(db: Session, schedule: Schedule, run_key: str, run_at: datetime, t
     agent = db.get(Agent, schedule.agent_id) if schedule.agent_id is not None else None
     if agent is None:
         return None
+    if schedule.action == REMINDER_ACTION:
+        return _reminder_occurrence(db, schedule, agent, origin, run_at, tz)
     title, _, rest = schedule.request_text.strip().partition("\n")
     return Task(
         title=title.strip()[:200] or schedule.name,
@@ -197,6 +211,45 @@ def _new_task(db: Session, schedule: Schedule, run_key: str, run_at: datetime, t
         assigned_agent_id=agent.id,
         input={**origin, "request": schedule.request_text.strip()},
         status=ASSIGNED,
+    )
+
+
+def _reminder_occurrence(db: Session, schedule: Schedule, agent: Agent, origin: dict[str, Any], run_at: datetime, tz: ZoneInfo) -> Task:
+    """One occurrence of a recurring reminder (DEV-WORK-03): a reminder task held by the Central
+    Manager, due at the scheduled time. app.reminders fires it (once) at its next check. An earlier
+    occurrence that already fired and is still open is closed as CANCELLED with the reason — it is
+    never marked done for the owner."""
+    earlier = db.execute(
+        select(Task).where(
+            Task.kind == REMINDER_ACTION,
+            Task.status == ASSIGNED,
+            Task.reminded_at.is_not(None),
+            func.json_extract(Task.input, "$.schedule_id") == schedule.id,
+        )
+    ).scalars().all()
+    for old in earlier:
+        db.execute(
+            update(Task)
+            .where(Task.id == old.id, Task.status == ASSIGNED)
+            .values(
+                status=CANCELLED,
+                completed_at=utcnow(),
+                updated_at=utcnow(),
+                error="Not marked done before the next occurrence of this recurring reminder.",
+            )
+            .execution_options(synchronize_session=False)
+        )
+    local = run_at.replace(tzinfo=UTC).astimezone(tz)
+    return Task(
+        title=schedule.request_text.strip().splitlines()[0][:200] or schedule.name,
+        description="",
+        created_by=f"schedule:{schedule.id}",
+        kind=REMINDER_ACTION,
+        assigned_agent_id=agent.id,
+        input={**origin, "conversation_id": schedule.conversation_id, "source": "schedule"},
+        status=ASSIGNED,
+        due_at=run_at,
+        output=f"Recurring reminder ({describe_trigger(schedule)}), occurrence of {local:%a %d %b, %H:%M}. Kept by the Central Manager.",
     )
 
 
@@ -320,6 +373,9 @@ class VillageScheduler:
         tz = ZoneInfo(self.timezone)
         if schedule.trigger_type == "daily":
             hour, minute = _clock(schedule.daily_time or "00:00")
+            if schedule.weekday is not None:
+                day = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")[schedule.weekday % 7]
+                return CronTrigger(day_of_week=day, hour=hour, minute=minute, timezone=tz)
             return CronTrigger(hour=hour, minute=minute, timezone=tz)
         return IntervalTrigger(
             minutes=schedule.interval_minutes or 1, start_date=schedule.anchor_at.replace(tzinfo=UTC), timezone=tz

@@ -12,7 +12,7 @@ import { useLive } from "../live";
 // Schedules: a schedule only CREATES a task (for one agent, at an interval or a time of day).
 // The task runner does the work, with the same permission checks as any other task.
 
-const SCHEDULE_TOPICS = ["tasks"] as const;
+const SCHEDULE_TOPICS = ["tasks", "schedules"] as const;
 const REQUEST_MAX = 4000;
 
 function ConfirmDelete({ schedule, onDone, onClose }: { schedule: Schedule; onDone: () => Promise<void>; onClose: () => void }) {
@@ -231,13 +231,16 @@ export default function Schedules({ timezone }: { timezone?: string }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="min-w-0 break-words text-sm font-semibold text-mist-50">{schedule.name}</h3>
                   {schedule.kind === "builtin" && <Badge tone="info">built-in</Badge>}
+                  {schedule.action === "reminder" && <Badge tone="info">reminder</Badge>}
                   <Badge tone={schedule.paused ? "warn" : "good"} testId="schedule-state">
                     {schedule.paused ? "paused" : "active"}
                   </Badge>
                 </div>
                 <p className="text-sm text-mist-300">
                   <span className="font-medium text-mist-100">{schedule.trigger_text}</span>
-                  {schedule.agent ? (
+                  {schedule.action === "reminder" ? (
+                    <> → a ⏰ reminder for you in the chat: “{schedule.request_text}”</>
+                  ) : schedule.agent ? (
                     <>
                       {" "}
                       → task for{" "}

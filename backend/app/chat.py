@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.due import describe as describe_due, parse_due
-from app.models import Agent, Approval, Task
+from app import recurring
+from app.models import Agent, Approval, Schedule, Task
 from app.scheduler import village_timezone
 
 DEMO_PROVIDER = "demo"
@@ -69,7 +70,9 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
             "work: it becomes a real Task.\n"
             "- Add a time to a reminder — “tomorrow at 9am”, “in 2 hours”, “on Friday at 5pm” — and it "
-            "alerts you then.\n\n"
+            "alerts you then.\n"
+            "- *remind me every day at 9pm to …* (or “every Monday at 8am”, “every 2 hours”) — a recurring "
+            "reminder; pause or delete it in Schedules.\n\n"
             "The model can read your open tasks, agents and schedules (read-only)."
         )
     return (
@@ -78,7 +81,8 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
         "- `status` — open tasks and pending approvals, counted from the village database.\n"
         "- “what is due today?” / “… tomorrow?” — due reminders and tasks, from the village database.\n"
         "- `help` — this list.\n"
-        "- *remind me to … tomorrow at 9am* (or “in 2 hours”) — a reminder that alerts you at that time.\n\n"
+        "- *remind me to … tomorrow at 9am* (or “in 2 hours”) — a reminder that alerts you at that time.\n"
+        "- *remind me every day at 9pm to …* (or “every Monday at 8am”, “every 2 hours”) — a recurring reminder.\n\n"
         "Open questions get no real answer in Demo mode. A real AI brain comes in M7."
     )
 
@@ -312,6 +316,8 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
         return _not_done("The village has no Central Manager.", "Restart the village so it is restored.")
     title, description = _task_title(text)
     verb = _WORK.search(text)
+    if verb is not None and verb.group(1).lower().startswith("remind") and recurring.looks_recurring(text):
+        return _recurring_reminder(db, manager, recurring.parse(text), text, username, conversation_id)
     if verb is not None and verb.group(1).lower().startswith("remind"):
         tz = village_timezone(db)
         due = parse_due(text, utcnow(), tz)
@@ -386,6 +392,61 @@ def _request_task(db: Session, text: str, username: str, conversation_id: int) -
         "The card below shows its real status. I will not call it done before the task says so.",
         agent_id=agent.id,
         task_id=task.id,
+    )
+
+
+def _recurring_reminder(db: Session, manager: Agent, rule: recurring.Recurrence | None, text: str, username: str, conversation_id: int) -> Answer:
+    """DEV-WORK-03: "remind me every day at 9pm …" → a reminder SCHEDULE (no task yet). Each
+    occurrence later creates one reminder task, which fires once (app.scheduler, app.reminders)."""
+    from app import audit, scheduler  # here: scheduler is imported at the top as a module of functions only
+
+    if rule is None or rule.question is not None:
+        question = rule.question if rule is not None else "I could not tell how often to repeat it."
+        return Answer(f"**NOT DONE** — no recurring reminder was created.\n\n{question}")
+    count = db.execute(select(func.count()).select_from(Schedule).where(Schedule.kind == "custom")).scalar_one()
+    if count >= scheduler.MAX_CUSTOM_SCHEDULES:
+        return _not_done(
+            f"there are already {scheduler.MAX_CUSTOM_SCHEDULES} schedules.",
+            "delete one in Control Room → Schedules, then send it again.",
+        )
+    what = rule.what[:200]
+    row = Schedule(
+        name=f"Reminder: {what}"[:120],
+        kind="custom",
+        action=scheduler.REMINDER_ACTION,
+        agent_id=manager.id,
+        request_text=what,
+        trigger_type=rule.trigger_type or "daily",
+        interval_minutes=rule.interval_minutes,
+        daily_time=rule.daily_time,
+        weekday=rule.weekday,
+        conversation_id=conversation_id,
+        paused=False,
+        anchor_at=utcnow().replace(microsecond=0),
+    )
+    db.add(row)
+    db.flush()
+    trigger = scheduler.describe_trigger(row)
+    audit.record(
+        db,
+        "schedule.created",
+        actor=audit.chairman(username),
+        agent=manager,
+        summary=f"Created recurring reminder '{what}': {trigger} (from the chat).",
+        details={"schedule_id": row.id, "trigger": trigger},
+    )
+    db.commit()
+    engine = scheduler.get_scheduler()
+    engine.apply(row)
+    tz = village_timezone(db)
+    upcoming = (engine.job_next_run(row.id) if engine.running else None) or scheduler.next_run_time(row, utcnow(), tz)
+    first = f" The first one is due **{describe_due(upcoming, tz)}**." if upcoming is not None else ""
+    running = "" if engine.running else " (The scheduler is not running right now, so nothing fires until the village runs again.)"
+    return Answer(
+        f"A **recurring reminder** was created: **{what}**, {trigger} ({tz.key}).{first}{running}\n\n"
+        "Each time I post a ⏰ reminder in this chat and open village pages show an alert — once per occurrence. "
+        "Pause or delete it in [Control Room → Schedules](/schedules).",
+        agent_id=manager.id,
     )
 
 
@@ -466,4 +527,13 @@ def give_work(db: Session, text: str, username: str, conversation_id: int) -> An
         )
     if _WORK.search(text):
         return _request_task(db, text, username, conversation_id)
+    if recurring.starts_recurring(text):  # "every 2 hours drink water" (DEV-WORK-03)
+        rule = recurring.parse(text)
+        if rule is not None and rule.question is None:  # unclear "every …" chat stays a question
+            from app import central_manager as manager_rules  # here: it imports app.api, which imports this module
+
+            manager = manager_rules.central_manager(db)
+            if manager is None:
+                return _not_done("The village has no Central Manager.", "Restart the village so it is restored.")
+            return _recurring_reminder(db, manager, rule, text, username, conversation_id)
     return None

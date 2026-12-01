@@ -81,13 +81,13 @@ def test_0011_upgrade_and_downgrade(env: Path) -> None:
     assert rows("SELECT value FROM app_meta WHERE key = 'schema_version'") == [("10",)]
     assert {"task", "approval", "document"} <= {name for (name,) in rows("SELECT name FROM sqlite_master WHERE type = 'table'")}
     command.upgrade(config, "head")
-    assert check()["current"] == "0014"  # 0012 chat_message.model, 0013 task.due_at, 0014 task.reminded_at
+    assert check()["current"] == "0015"  # 0012 chat_message.model, 0013 task.due_at, 0014 task.reminded_at, 0015 schedule reminders
 
 
 def test_one_alembic_head() -> None:
     from alembic.script import ScriptDirectory
 
-    assert ScriptDirectory.from_config(alembic_config()).get_heads() == ["0014"]
+    assert ScriptDirectory.from_config(alembic_config()).get_heads() == ["0015"]
 
 
 # ---------------------------------------------------------------- auth

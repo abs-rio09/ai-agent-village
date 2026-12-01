@@ -498,8 +498,12 @@ export interface Schedule {
   trigger_type: "interval" | "daily";
   interval_minutes: number | null;
   daily_time: string | null;
-  /** "every 10 minutes", "every day at 21:00" */
+  /** "every 10 minutes", "every day at 21:00", "every Monday at 08:00" */
   trigger_text: string;
+  /** "reminder": a recurring reminder for the owner, made in the chat (DEV-WORK-03). */
+  action?: "task" | "reminder";
+  /** 0 = Monday: a daily schedule with a weekday runs once a week. */
+  weekday?: number | null;
   paused: boolean;
   last_run_at: string | null;
   last_task_id: number | null;

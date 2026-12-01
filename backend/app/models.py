@@ -413,6 +413,11 @@ class Schedule(Timestamps, Base):
     anchor_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)  # interval runs are anchor + k × interval
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_task_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # DEV-WORK-03 (0015): 'task' = an agent's task (as before); 'reminder' = a reminder for the owner,
+    # held by the Central Manager. A 'daily' trigger with a weekday (0 = Monday) runs once a week.
+    action: Mapped[str] = mapped_column(String(16), nullable=False, default="task", server_default="task")
+    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    conversation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the chat a reminder posts to
 
 
 class ScheduleRun(Base):

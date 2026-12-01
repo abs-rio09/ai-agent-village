@@ -273,6 +273,18 @@ describe("Schedules", () => {
     expect(within(screen.getByLabelText("Agent")).getAllByRole("option").map((option) => option.textContent)).toEqual(["Mina (Study Assistant)"]);
   });
 
+  it("shows a recurring reminder made in the chat, with Pause and Delete (DEV-WORK-03)", async () => {
+    const reminder = makeSchedule({ id: 9, name: "Reminder: drink water", action: "reminder", agent: CENTRAL_MANAGER, request_text: "drink water", trigger_text: "every Monday at 08:00", weekday: 0, daily_time: "08:00", trigger_type: "daily" });
+    mockFetch({ [LIST]: { body: schedulesPage([reminder]) }, [AGENTS]: { body: [CENTRAL_MANAGER, MINA] } });
+    renderSchedules();
+    const row = await screen.findByRole("listitem", { name: "Schedule 9" });
+    expect(row).toHaveTextContent("reminder");
+    expect(row).toHaveTextContent("every Monday at 08:00 → a ⏰ reminder for you in the chat: “drink water”");
+    expect(row).not.toHaveTextContent("task for Central Manager");
+    expect(within(row).getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
   it("says so when the scheduler is not running", async () => {
     mockFetch({ [LIST]: { body: schedulesPage([HEALTH_CHECK], { scheduler_running: false }) }, [AGENTS]: { body: [] } });
     renderSchedules();

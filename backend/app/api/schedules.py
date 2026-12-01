@@ -39,7 +39,9 @@ class ScheduleOut(BaseModel):
     trigger_type: Literal["interval", "daily"]
     interval_minutes: int | None
     daily_time: str | None  # "HH:MM" in the village's timezone
-    trigger_text: str  # "every 10 minutes", "every day at 21:00"
+    trigger_text: str  # "every 10 minutes", "every day at 21:00", "every Monday at 08:00"
+    action: Literal["task", "reminder"] = "task"  # 'reminder': a recurring reminder for the owner (DEV-WORK-03)
+    weekday: int | None = None  # 0 = Monday: a "daily" schedule with a weekday runs once a week
     paused: bool
     last_run_at: datetime | None
     last_task_id: int | None
@@ -107,6 +109,8 @@ def _out(db: Session, rows: list[Schedule]) -> list[ScheduleOut]:
                 interval_minutes=row.interval_minutes,
                 daily_time=row.daily_time,
                 trigger_text=scheduler.describe_trigger(row),
+                action="reminder" if row.action == scheduler.REMINDER_ACTION else "task",
+                weekday=row.weekday,
                 paused=row.paused,
                 last_run_at=as_utc(row.last_run_at),
                 last_task_id=row.last_task_id if row.last_task_id in statuses else None,

@@ -1898,6 +1898,27 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   like any memory. Download .md is made in the browser (`# title`, task/agent/time line, the whole
   result). Frontend only, no backend change. Vitest 284, build OK. Not checked in a browser.
 
+- **DEV-WORK-03 — recurring reminders.** Migration **0015** (`schedule.action` 'task'|'reminder',
+  `schedule.weekday`, `schedule.conversation_id`; `op.add_column`, downgrade removes reminder
+  schedules). New `app/recurring.py` parses "remind me every day at 9pm to …", "… every Monday at
+  8am …", "every 2 hours …" (also without "remind me" when the message starts with "every" and is
+  clear); unclear repeats (no time, "at 7" without am/pm, under 5 minutes, "every weekend") get
+  **NOT DONE** with a question and nothing is created. The chat creates a **reminder schedule**
+  (custom, owned by the Central Manager, audited) — no task yet. Each occurrence creates **one**
+  held reminder task due at the scheduled time (UNIQUE run key → never twice, also after a restart;
+  after downtime missed runs fold into one), which the existing once-a-minute check fires once
+  (chat card + toast). When the next occurrence comes, an earlier one that fired but was not marked
+  done is closed as CANCELLED with the reason (never marked done for the owner). Weekly = a
+  "daily" trigger with a weekday (CronTrigger day_of_week). Schedules page: "reminder" badge,
+  "→ a ⏰ reminder for you in the chat", Pause / Delete as for any schedule; `schedule` writes now
+  publish the "tasks" hint so the page updates. `help` lists it. **Real check, scratch
+  server port 8041 (real APScheduler):** "remind me every 5 minutes to stretch my back" → schedule
+  "every 5 minutes", first due 10:14:44 Dhaka; occurrence #6 created AND fired at 04:14:44 UTC (chat
+  card); at 04:19:44 occurrence #8 was created and #6 (fired, not done) became CANCELLED "Not marked
+  done before the next occurrence …". Downtime/restart check: see the DEV-WORK-04 entry. pytest
+  685 passed + 1 skipped (with WORK-04 in the tree, its route list fixed after), Vitest 285, build OK.
+  Not checked in a browser.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 

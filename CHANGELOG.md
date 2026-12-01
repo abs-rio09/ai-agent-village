@@ -8,6 +8,7 @@ One line per piece of work. The details, tests and known limits of each are in
 - **DEV-WORK-01** — agents write real task results with Ollama (role prompt, 700 tokens, 120 s); the system adds DONE / PARTLY DONE / NOT DONE; result block on chat cards and in the Task Center.
 - **DEV-UX-02** — pages and options that are not built yet are hidden; Settings → Interface → "Show upcoming features" (off by default) brings them back.
 - **DEV-WORK-02** — "Save as note" (memory, scope of your choice) and "Download .md" on every finished agent result.
+- **DEV-WORK-03** — recurring reminders from the chat ("every day at 9pm", "every Monday at 8am", "every 2 hours"), one firing per occurrence, pause/delete in Schedules; migration 0015.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 
