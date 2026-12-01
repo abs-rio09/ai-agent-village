@@ -5,15 +5,15 @@ One line per piece of work. The details, tests and known limits of each are in
 
 ## 2026-12-01 (DEV-LONG-01, owner away)
 
-- **DEV-WORK-01** — agents write real task results with Ollama (role prompt, 700 tokens, 120 s); the system adds DONE / PARTLY DONE / NOT DONE; result block on chat cards and in the Task Center.
-- **DEV-UX-02** — pages and options that are not built yet are hidden; Settings → Interface → "Show upcoming features" (off by default) brings them back.
-- **DEV-WORK-02** — "Save as note" (memory, scope of your choice) and "Download .md" on every finished agent result.
-- **DEV-WORK-03** — recurring reminders from the chat ("every day at 9pm", "every Monday at 8am", "every 2 hours"), one firing per occurrence, pause/delete in Schedules; migration 0015.
-- **DEV-WORK-04** — failed tasks show a one-line reason and a Retry button (a new, linked attempt with the same input).
-- **DEV-M9-A** — daily brief at 08:00 (changeable, can be off) as one chat card: due today, overdue, open, failed since yesterday, approvals; never twice a day.
-- **DEV-M9-B** — "remember that …" saves a personal memory the AI brain can see (5 newest); "forget …" deletes one after a "yes".
-- **DEV-M9-C** — 👍/👎 on answers and agent results, feature ideas ("idea: …"), Settings → Export feedback + ideas (.md); migration 0016.
-- **DEV-QA-02** — 10 real-work prompts with qwen2.5:1.5b (`docs/QA-chat.md`); fix: STATUS lines anywhere in an agent's answer are removed and judged.
+- `273654c` **DEV-WORK-01** — agents write real task results with Ollama (role prompt, 700 tokens, 120 s); the system adds DONE / PARTLY DONE / NOT DONE; result block on chat cards and in the Task Center.
+- `a13a273` **DEV-UX-02** — pages and options that are not built yet are hidden; Settings → Interface → "Show upcoming features" (off by default) brings them back.
+- `fdd4ecd` **DEV-WORK-02** — "Save as note" (memory, scope of your choice) and "Download .md" on every finished agent result.
+- `3bf72b8` **DEV-WORK-03** — recurring reminders from the chat ("every day at 9pm", "every Monday at 8am", "every 2 hours"), one firing per occurrence, pause/delete in Schedules; migration 0015.
+- `2889cdc` **DEV-WORK-04** — failed tasks show a one-line reason and a Retry button (a new, linked attempt with the same input).
+- `55f1220` **DEV-M9-A** — daily brief at 08:00 (changeable, can be off) as one chat card: due today, overdue, open, failed since yesterday, approvals; never twice a day.
+- `e6f8d5e` **DEV-M9-B** — "remember that …" saves a personal memory the AI brain can see (5 newest); "forget …" deletes one after a "yes".
+- `e946435` **DEV-M9-C** — 👍/👎 on answers and agent results, feature ideas ("idea: …"), Settings → Export feedback + ideas (.md); migration 0016.
+- `78ea8ce` **DEV-QA-02** — 10 real-work prompts with qwen2.5:1.5b (`docs/QA-chat.md`); fix: STATUS lines anywhere in an agent's answer are removed and judged.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 

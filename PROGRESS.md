@@ -1,6 +1,21 @@
 # PROGRESS
 
-## Morning report (DEV-NIGHT-02, 2026-12-01/02)
+## Morning report (DEV-LONG-01, 2026-12-01, owner away)
+**All 9 tasks done**, one commit each, all pushed (details: "Long-run log (DEV-LONG-01)"): WORK-01 agents work with Ollama `273654c` ·
+UX-02 hide unbuilt pages `a13a273` (CI 46572950561, also covers WORK-01) · WORK-02 Save as note / .md `fdd4ecd` (46573580691) ·
+WORK-03 recurring reminders `3bf72b8` (46575457719) · WORK-04 reason + Retry `2889cdc` (46576446632) · M9-A daily brief `55f1220` ·
+M9-B remember/forget `e6f8d5e` · M9-C 👍/👎 + export `e946435` (46578178183 covers M9-A/B/C; each commit also tested locally) ·
+QA-02 10/10 after a fix `78ea8ce` (46579211287). Tests: pytest 706 passed + 1 skipped, Vitest 291, build OK. Migrations **0015, 0016**.
+Live village: stopped once, DB backed up to `data/village-backup-20261201-pre0015.db`, setup → 0016, started; `./village doctor`
+**no failures**. Today's brief was skipped (nothing open) → the first card comes at 08:00 when there is something to say.
+**Please check in the browser** (none of it was clicked in a real browser — Vitest + API + real model only): (1) Settings: sidebar
+has no "M…" pages; "Show upcoming features" brings them back; Daily brief time; Feedback & ideas → Export .md. (2) Chat "@Study Assistant
+Mina make a week plan" → ~30 s → Result block: Save as note, Download .md, 👍/👎. (3) "remind me every 5 minutes to stretch" →
+Schedules (reminder badge) → ⏰ in ~5 min → Pause / Delete. (4) "remember that …", ask about it, "forget …" → "yes". (5) Retry on a FAILED card.
+**Decisions needed:** #5 one Ollama switch for all agents · #6 personal memories in VILLAGE scope · #7 brief in its own chat ·
+#8 old reminder occurrences CANCELLED · plus #1–4 from before (Node 20/22, ward names, `report` keyword, open tasks by rule).
+
+## Morning report (DEV-NIGHT-02, 2026-12-01/02) — previous run
 **All 8 tasks done, each committed, pushed and CI-green** (details: "Night log (DEV-NIGHT-02)"):
 OPS-01 per-instance PID file `8119959` (CI 46491945132) · TASK-01 due dates + Mark done `25e0d68` (46493444495) ·
 TASK-02 reminders at due time `cc83f31` (46495131094) · CHAT-01 long-chat fitting `5cc7289` (46496548668) ·
@@ -42,6 +57,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-ROUTE-01** — work never fails for missing keywords | Committed. Reminders and unroutable work are kept open by the Central Manager; AI pick with Ollama. Real check on a scratch server. **Owner check pending.** |
 | **DEV-WRAP-01** — docs match the code (README, CHANGELOG, PROGRESS, DECISIONS) | Docs only, 2026-12-01. See "DEV-WRAP-01". |
 | **DEV-NIGHT-02** — due dates, reminders, chat UX, warm-up, routing ties, chat QA | Pushed, CI green. **Owner tested live on 2026-12-01: reminders fire at due time, Done works.** Other new screens not yet owner-confirmed (see morning report). |
+| **DEV-LONG-01** — agents work with Ollama, hide unbuilt pages, keep results, recurring reminders, Retry, daily brief, remember/forget, 👍/👎 + export, real-work QA | Pushed, CI green, live at **0016** (doctor no failures). **Not checked in a browser; owner check pending** (see morning report). |
 
 `origin/main` follows `main`: every session's work is pushed (the latest commit and CI run are
 under "Last session"). GitHub CI runs on every push.
@@ -1986,7 +2002,7 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   Vitest 291, build OK.
 
 ## In progress
-- Nothing half-done. DEV-NIGHT-02 is committed and pushed.
+- Nothing half-done. DEV-LONG-01 is committed and pushed.
 
 ## Needs owner decision
 1. **Node 20 vs 22** (see "Broken & known issues"): raise the minimum to Node 22, or pin
@@ -2119,6 +2135,11 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   harmless today.
 
 ## Last session
+**DEV-LONG-01 (2026-12-01, owner away)** — 9 tasks (WORK-01..04, UX-02, M9-A/B/C, QA-02), see "Morning report"
+(top) and "Long-run log (DEV-LONG-01)". Live village backed up, migrated to 0016 and restarted once at the end;
+doctor no failures.
+
+## Run before (DEV-NIGHT-02)
 **DEV-NIGHT-02 (overnight 2026-12-01/02)** — 8 small tasks, see "Morning report" (top) and "Night log
 (DEV-NIGHT-02)". Live village migrated to 0014 and restarted once at the end; doctor no failures.
 
@@ -2143,13 +2164,13 @@ Summary of the work day it wraps up (2026-11-29/30, one line each in `CHANGELOG.
 - Live village: running on 8000, migration 0012, chat brain **Ollama** (chosen by the owner).
 
 ## Next
-DEV-TASK-01 / DEV-OPS-01 (the old items 1–2) are done (DEV-NIGHT-02). Remaining:
-1. **Owner browser check of DEV-NIGHT-02** — see "Morning report".
+1. **Owner browser check of DEV-LONG-01** (and the unconfirmed DEV-NIGHT-02 screens) — see "Morning report".
 2. (unchanged) Then M8 Voice per the v2 order, when the owner says so.
 3. **Pending owner checks** — M5: the Pending +1 / amber ring on the live village; Settings → AI
    brain click-through ("How to test Ollama (owner)"); Bangla answers from Ollama (never tested).
-4. **Open decisions** — see "Needs owner decision": Node 20 vs 22; ward names for the 5 templates;
-   where the plain "report" keyword goes (Study vs Business).
+4. **Open decisions** — see "Needs owner decision" #1–8.
+5. M9 leftovers not built: Strict/Discuss agent modes (D-OWN-05), "teach an agent a rule", the
+   suggestions inbox and its 3-a-day limit, Bangla work verbs (D-OWN-04).
 
 ## Session before last (DEV-M7-B-FINISH, 2026-11-30)
 DEV-M7-B-FINISH (2026-11-30). Commits on `main`:
