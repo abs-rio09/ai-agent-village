@@ -12,6 +12,10 @@ Live village: restarted once at the end (setup → 0014), `./village doctor` **n
 minutes" → wait: toast with Done / Snooze 10 min, chat card "⏰ Reminder", and click "Desktop alerts" once for the
 browser notification — toast/notification were **never seen in a real browser** (Vitest only); (3) Task Center:
 Due row + Mark done; (4) "what is due today?".
+**Owner tested live on 2026-12-01:** reminders fire at the due time, and Done works. The owner did not report on
+the rest (chips, "thinking…" dots, Snooze, "Desktop alerts", Task Center Due row, "what is due today?"), so those
+are still unconfirmed. An assistant browser check on a scratch server was abandoned because the Chrome extension
+kept losing its tab.
 **Decisions needed:** "What tasks are open?" by rule? (new #4); `report` keyword (#3, reworded); Node 20/22; ward names.
 
 ## Status (corrected 2026-11-29 from the owner's tracker)
@@ -37,6 +41,7 @@ This header was stale; it now follows the owner's own tracker (given in the DEV-
 | **DEV-UI-02** — stale offline banner + header brain pill (frontend only) | Committed. Vitest + headless check by the assistant. **Owner look pending.** |
 | **DEV-ROUTE-01** — work never fails for missing keywords | Committed. Reminders and unroutable work are kept open by the Central Manager; AI pick with Ollama. Real check on a scratch server. **Owner check pending.** |
 | **DEV-WRAP-01** — docs match the code (README, CHANGELOG, PROGRESS, DECISIONS) | Docs only, 2026-12-01. See "DEV-WRAP-01". |
+| **DEV-NIGHT-02** — due dates, reminders, chat UX, warm-up, routing ties, chat QA | Pushed, CI green. **Owner tested live on 2026-12-01: reminders fire at due time, Done works.** Other new screens not yet owner-confirmed (see morning report). |
 
 `origin/main` follows `main`: every session's work is pushed (the latest commit and CI run are
 under "Last session"). GitHub CI runs on every push.
