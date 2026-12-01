@@ -1889,6 +1889,15 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   URL shows the honest "Coming in M<n>" page). Four frontend tests that asserted "every page is
   listed" now cover both states. Not checked in a browser.
 
+- **DEV-WORK-02 — keep results.** Every finished agent result (chat card Result block, and the
+  Task Center's own output of a direct/scheduled task) has **Save as note** and **Download .md**.
+  Save as note: pick the scope — the agent's notes (default), its Upazila's memory, or Village
+  memory — through the existing `POST /api/memory`, so the scope rules and the customer-data
+  refusal for Village memory apply; the note is the result without the system's "DONE" line plus
+  "(From task #N, Agent: title)", cut to the 4000-char memory limit. It is listed on the Memory page
+  like any memory. Download .md is made in the browser (`# title`, task/agent/time line, the whole
+  result). Frontend only, no backend change. Vitest 284, build OK. Not checked in a browser.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 

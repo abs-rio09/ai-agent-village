@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useSearchParams } from "react-router";
 
 import { api, errorMessage, isHeldOpen, type AgentMessage, type Routing, type Task, type TaskDetail, type TaskPriority } from "../api";
-import { TaskResult } from "../components/TaskResult";
+import { ResultActions, TaskResult, isKeepable } from "../components/TaskResult";
 import { TaskStatusBadge, formatTime, isActiveStatus } from "../components/agents";
 import { RobotAvatar, robotRoleFor, type Activity } from "../components/robots";
 import { PageHeader, plural } from "../components/org";
@@ -203,6 +203,11 @@ function TaskDetailPanel({ task, timezone, onCancel, onDone }: DetailProps) {
       <TaskResult task={task} childOnly />
 
       {task.output && <Output label="Final output" text={task.output} />}
+      {isKeepable(task) && !task.children.length && (
+        <div className="-mt-3 flex flex-wrap items-center gap-2">
+          <ResultActions task={task} title={task.title} />
+        </div>
+      )}
 
       <section aria-label="Child tasks">
         <p className="eyebrow mb-1.5">Child tasks</p>

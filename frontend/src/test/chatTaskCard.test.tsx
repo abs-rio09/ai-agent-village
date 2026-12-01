@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { TaskDetail } from "../api";
 import { ChatTaskCard } from "../components/ChatTaskCard";
@@ -100,5 +100,69 @@ describe("Chat task card — agent result (DEV-WORK-01)", () => {
     await screen.findByTestId("chat-task-card");
     await waitFor(() => expect(screen.queryByText(/Loading task/)).not.toBeInTheDocument());
     expect(screen.queryByTestId("task-result")).not.toBeInTheDocument();
+  });
+});
+
+describe("Chat task card — keep the result (DEV-WORK-02)", () => {
+  const mina = { id: 7, display_name: "Mina", role: "Study Assistant", avatar_key: "student", is_central_manager: false };
+  function direct(): TaskDetail {
+    return {
+      ...makeTask({ id: 4, title: "make a week plan", kind: "direct", status: "SUCCEEDED", assigned_agent: mina, output: "## Plan\n- Mon\n\n---\n**DONE** — Mina wrote the result above." }),
+      completed_at: "2026-12-01T04:00:00Z",
+      children: [],
+      messages: [],
+    };
+  }
+
+  it("Save as note stores the result (without the DONE line) in the chosen scope", async () => {
+    const { callsTo } = mockFetch({
+      "GET /api/tasks/4": { body: direct() },
+      "GET /api/agents/7": { body: { id: 7, location: { office: { id: 2, name: "O", kind: "office" }, ward: null, union: null, upazila: { id: 3, name: "Study Upazila" }, path: "Study Upazila" } } },
+      "POST /api/memory": { status: 201, body: { id: 9 } },
+    });
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Save as note" }));
+    const select = await screen.findByRole("combobox", { name: "Save to" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Study Upazila memory" })).toBeInTheDocument());
+    await user.selectOptions(select, "upazila");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved to Study Upazila memory");
+    const sent = callsTo("POST /api/memory")[0]?.json as Record<string, unknown>;
+    expect(sent).toMatchObject({ scope: "UPAZILA", upazila_id: 3, agent_id: null, title: "make a week plan" });
+    expect(sent.content).toContain("## Plan");
+    expect(sent.content).not.toContain("**DONE**");
+    expect(sent.content).toContain("(From task #4, Mina: make a week plan)");
+  });
+
+  it("the default is the agent's own notes, and a refused save shows the reason", async () => {
+    const { callsTo } = mockFetch({
+      "GET /api/tasks/4": { body: direct() },
+      "GET /api/agents/7": { status: 500, body: { detail: "boom" } },
+      "POST /api/memory": { status: 422, body: { detail: [{ loc: ["body", "contains_customer_data"], msg: "customer data never goes into village memory" }] } },
+    });
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Save as note" }));
+    expect(await screen.findByRole("combobox", { name: "Save to" })).toHaveValue("agent");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(callsTo("POST /api/memory")[0]?.json).toMatchObject({ scope: "AGENT", agent_id: 7 });
+  });
+
+  it("Download .md makes a Markdown file of the whole result", async () => {
+    mockFetch({ "GET /api/tasks/4": { body: direct() } });
+    const blobs: Blob[] = [];
+    const create = vi.fn((blob: Blob) => {
+      blobs.push(blob);
+      return "blob:x";
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const user = renderCard();
+    await user.click(await screen.findByRole("button", { name: "Download .md" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    const text = await blobs[0]!.text();
+    expect(text).toMatch(/^# make a week plan\n\nTask #4 · Mina · 2026-12-01 04:00 UTC\n\n## Plan/);
+    expect(text).toContain("**DONE**");
+    click.mockRestore();
   });
 });
