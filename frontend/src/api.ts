@@ -944,6 +944,12 @@ async function streamChat(conversationId: number, content: string, handlers: Cha
   if (!finished && !signal?.aborted) handlers.onError("The answer ended early.");
 }
 
+/** The owner's interface preferences (DEV-UX-02). */
+export interface Preferences {
+  /** Show pages and options that are not built yet ("Coming in M<n>"). Off by default. */
+  show_upcoming: boolean;
+}
+
 export const api = {
   health: () => request<Health>("GET", "/api/health"),
   setupStatus: () => request<SetupStatus>("GET", "/api/setup/status"),
@@ -1063,6 +1069,8 @@ export const api = {
 
   // AI brain (M7)
   aiSettings: () => request<AiSettings>("GET", "/api/ai/settings"),
+  preferences: () => request<Preferences>("GET", "/api/preferences"),
+  setPreferences: (change: Partial<Preferences>) => request<Preferences>("PUT", "/api/preferences", change),
   setBrain: (brain: BrainChoice) => request<AiSettings>("PUT", "/api/ai/brain", { brain }),
   setOllamaModel: (model: string) => request<AiSettings>("PUT", "/api/ai/ollama-model", { model }),
   ollamaModels: () => request<OllamaModels>("GET", "/api/ai/ollama-models"),

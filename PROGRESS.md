@@ -1881,6 +1881,14 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   revision notes on tokenization" → routed by keyword to Mina, SUCCEEDED in 38.9 s. Not checked in a
   browser. Known limit: the single task queue waits up to 120 s per task while the model writes.
 
+- **DEV-UX-02 — hide what is not built.** New `GET/PUT /api/preferences` (`app_meta` row
+  `pref.show_upcoming`, no migration; audited as `settings.preferences`). Sidebar (desktop, drawer
+  and the phone's "More" sheet) lists only built pages unless Settings → **Interface → "Show upcoming
+  features"** is on (off by default); the "Claude API — later" option in Settings → AI brain and the
+  "coming in M12" sentence follow the same switch. The routes of unbuilt pages still exist (a typed
+  URL shows the honest "Coming in M<n>" page). Four frontend tests that asserted "every page is
+  listed" now cover both states. Not checked in a browser.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 

@@ -6,6 +6,7 @@ One line per piece of work. The details, tests and known limits of each are in
 ## 2026-12-01 (DEV-LONG-01, owner away)
 
 - **DEV-WORK-01** — agents write real task results with Ollama (role prompt, 700 tokens, 120 s); the system adds DONE / PARTLY DONE / NOT DONE; result block on chat cards and in the Task Center.
+- **DEV-UX-02** — pages and options that are not built yet are hidden; Settings → Interface → "Show upcoming features" (off by default) brings them back.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 

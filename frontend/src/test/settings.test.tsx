@@ -62,8 +62,8 @@ describe("Devices & sessions", () => {
     expect(items[2]).toHaveTextContent("last seen —"); // never seen since the feature exists
     expect(within(section).getByRole("button", { name: "Log out all other devices" })).toBeEnabled();
 
-    // the page is honest about what is not built
-    expect(screen.getByRole("main")).toHaveTextContent("not built yet (coming in M12)");
+    // the page names only what is built (DEV-UX-02: upcoming features are hidden by default)
+    expect(screen.getByRole("main")).not.toHaveTextContent("coming in M12");
     const settings = ALL_PAGES.find((page) => page.id === "settings")!;
     expect(isBuilt(settings)).toBe(true);
     expect(settings.milestone).toBe(12); // v2 order (D-V2-01): Operations
@@ -127,5 +127,26 @@ describe("Devices & sessions", () => {
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
     await user.click(within(nav).getByRole("link", { name: "Settings" })); // exact name: no "M12" badge
     expect(await screen.findByRole("region", { name: "Devices & sessions" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings → Show upcoming features (DEV-UX-02)", () => {
+  it("is off by default; switching it on saves it and shows the upcoming pages in the sidebar", async () => {
+    const all = routes([THIS]);
+    all["GET /api/preferences"] = { body: { show_upcoming: false } };
+    all["PUT /api/preferences"] = { body: { show_upcoming: true } };
+    const { callsTo } = mockFetch(all);
+    const user = renderApp("/settings");
+    const section = await screen.findByRole("region", { name: "Interface" });
+    const box = within(section).getByRole("checkbox", { name: /Show upcoming features/ });
+    await waitFor(() => expect(callsTo("GET /api/preferences").length).toBeGreaterThan(0));
+    expect(box).not.toBeChecked();
+    const nav = screen.getByRole("navigation", { name: "Village pages" });
+    expect(within(nav).queryByRole("link", { name: /^AI Model Settings/ })).not.toBeInTheDocument();
+    await user.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(callsTo("PUT /api/preferences")[0]?.json).toEqual({ show_upcoming: true });
+    expect(within(nav).getByRole("link", { name: /^AI Model Settings\s*M7$/ })).toBeInTheDocument();
+    expect(ALL_PAGES.filter((page) => !isBuilt(page)).length).toBeGreaterThan(0);
   });
 });

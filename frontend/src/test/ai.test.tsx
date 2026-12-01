@@ -50,13 +50,13 @@ function message(id: number, role: ChatMessage["role"], content: string, provide
 }
 
 describe("Settings → AI brain", () => {
-  it("starts on Demo; Ollama can be chosen; Claude API is a disabled 'later' item", async () => {
-    mockFetch({ ...BASE, "GET /api/ai/settings": { body: AI_DEMO } });
+  it("starts on Demo; Ollama can be chosen; Claude API is a disabled 'later' item (shown with upcoming features on)", async () => {
+    mockFetch({ ...BASE, "GET /api/ai/settings": { body: AI_DEMO }, "GET /api/preferences": { body: { show_upcoming: true } } });
     renderApp("/settings");
     const section = await screen.findByRole("region", { name: "AI brain" });
     expect(await within(section).findByRole("radio", { name: /^Demo/ })).toBeChecked();
     expect(within(section).getByRole("radio", { name: /^Ollama \(local\)/ })).toBeEnabled();
-    expect(within(section).getByRole("radio", { name: /^Claude API — later/ })).toBeDisabled();
+    expect(await within(section).findByRole("radio", { name: /^Claude API — later/ })).toBeDisabled();
     expect(section).toHaveTextContent("http://127.0.0.1:11434");
     expect(section).toHaveTextContent("last 6 messages as context, 2048-token context");
     expect(section.textContent?.toLowerCase()).not.toContain("api key");

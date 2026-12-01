@@ -1,4 +1,4 @@
-import { LogOut, MonitorSmartphone } from "lucide-react";
+import { Eye, LogOut, MonitorSmartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, errorMessage, type DeviceSession } from "../api";
@@ -6,6 +6,7 @@ import AiBrain from "../components/AiBrain";
 import { formatTime } from "../components/agents";
 import { PageHeader, plural } from "../components/org";
 import { Button, ErrorBanner } from "../components/ui";
+import { publishPreferences, usePreferences } from "../prefs";
 
 // Application Settings. "AI brain" (M7-A) and "Devices & sessions" (DEV-APP-01) exist so far;
 // the other settings of this page arrive in M12 (v2 order) and are not faked here.
@@ -136,15 +137,60 @@ function DevicesAndSessions({ timezone }: { timezone?: string }) {
   );
 }
 
+/** DEV-UX-02: one switch for pages and options that are not built yet. Off by default. */
+function UpcomingFeatures() {
+  const { show_upcoming: showUpcoming } = usePreferences();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(value: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      publishPreferences(await api.setPreferences({ show_upcoming: value }));
+    } catch (cause) {
+      setError(errorMessage(cause, "The setting could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel space-y-3 p-5" aria-label="Interface">
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-mist-50">
+        <Eye size={18} aria-hidden="true" className="text-river-300" />
+        Interface
+      </h2>
+      <label className="flex items-start gap-3 text-sm text-mist-100">
+        <input type="checkbox" className="mt-1" checked={showUpcoming} disabled={busy} onChange={(event) => void toggle(event.target.checked)} />
+        <span>
+          <span className="block font-medium">Show upcoming features</span>
+          <span className="block text-xs text-mist-400">
+            Also list the pages and options that are not built yet (they only say “Coming in M…”). Off keeps the menu to what
+            really works.
+          </span>
+        </span>
+      </label>
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </section>
+  );
+}
+
 export default function SettingsPage({ timezone }: { timezone?: string }) {
+  const { show_upcoming: showUpcoming } = usePreferences();
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="System"
         title="Application Settings"
-        intro="The chat's AI brain and which devices are logged in to your village. The other settings of this page — village name, timezone and password — are not built yet (coming in M12)."
+        intro={
+          showUpcoming
+            ? "The chat's AI brain, the interface and which devices are logged in to your village. The other settings of this page — village name, timezone and password — are not built yet (coming in M12)."
+            : "The chat's AI brain, the interface and which devices are logged in to your village."
+        }
       />
       <AiBrain />
+      <UpcomingFeatures />
       <DevicesAndSessions timezone={timezone} />
     </div>
   );

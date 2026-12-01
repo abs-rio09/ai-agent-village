@@ -8,9 +8,11 @@ import { useLocation } from "react-router";
 
 import { api, errorMessage, type AiSettings, type AiTestResult, type BrainChoice, type OllamaModels } from "../api";
 import { publishBrain } from "../brain";
+import { usePreferences } from "../prefs";
 import { BELOW_STICKY_HEADER, Button, ErrorBanner, cx } from "./ui";
 
 export default function AiBrain() {
+  const { show_upcoming: showUpcoming } = usePreferences();
   // The chat's brain chip links here (/settings#ai-brain): bring the section into view.
   const section = useRef<HTMLElement>(null);
   const { hash } = useLocation();
@@ -127,13 +129,15 @@ export default function AiBrain() {
                 </span>
               </label>
             ))}
-            <label className="flex cursor-not-allowed items-start gap-3 rounded-xl border border-night-700 px-3 py-2.5 opacity-60">
-              <input type="radio" name="brain" value="anthropic" className="mt-1" disabled checked={false} readOnly />
-              <span>
-                <span className="block text-sm font-medium text-mist-50">Claude API — later</span>
-                <span className="block text-xs text-mist-400">Not built yet. It will come through the same interface.</span>
-              </span>
-            </label>
+            {showUpcoming && (
+              <label className="flex cursor-not-allowed items-start gap-3 rounded-xl border border-night-700 px-3 py-2.5 opacity-60">
+                <input type="radio" name="brain" value="anthropic" className="mt-1" disabled checked={false} readOnly />
+                <span>
+                  <span className="block text-sm font-medium text-mist-50">Claude API — later</span>
+                  <span className="block text-xs text-mist-400">Not built yet. It will come through the same interface.</span>
+                </span>
+              </label>
+            )}
           </fieldset>
 
           <div className="space-y-3 rounded-xl border border-night-700 p-4">

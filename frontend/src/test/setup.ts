@@ -5,6 +5,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { resetReachability } from "../api";
 import { resetBrain } from "../brain";
 import { resetLive } from "../live";
+import { resetPreferences } from "../prefs";
 import { MockEventSource } from "./helpers";
 
 // Most pages are code-split (React.lazy, App.tsx): the first visit to a page imports its module,
@@ -19,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", MockEventSource);
   resetLive();
   resetBrain();
+  resetPreferences();
   resetReachability();
 });
 

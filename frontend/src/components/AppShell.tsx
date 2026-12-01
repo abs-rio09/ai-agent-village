@@ -6,6 +6,7 @@ import type { User, Village } from "../api";
 import { usePendingApprovals } from "../approvalCount";
 import { useIsMobile } from "../hooks";
 import { NAV_GROUPS, findPage, isBuilt } from "../nav";
+import { usePreferences } from "../prefs";
 import { useSession } from "../session";
 import { useActiveBrain } from "../brain";
 import { ConnectionIndicator } from "./pwa";
@@ -14,9 +15,14 @@ import { BrainPill, VillageCrest, cx } from "./ui";
 
 /** The full page list. `touch` makes every row a 44 px touch target (the phone's "More" sheet). */
 function Sidebar({ onNavigate, touch = false, pending = 0 }: { onNavigate?: () => void; touch?: boolean; pending?: number }) {
+  // DEV-UX-02: pages that are not built yet are hidden unless Settings → "Show upcoming features".
+  const { show_upcoming: showUpcoming } = usePreferences();
+  const groups = NAV_GROUPS.map((group) => ({ ...group, pages: group.pages.filter((page) => showUpcoming || isBuilt(page)) })).filter(
+    (group) => group.pages.length > 0,
+  );
   return (
     <nav aria-label="Village pages" className="thin-scroll flex h-full flex-col gap-4 overflow-y-auto px-3 pb-6 pt-3">
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label}>
           <p className="eyebrow px-3 pb-1.5">{group.label}</p>
           <ul className="space-y-0.5">

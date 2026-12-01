@@ -32,7 +32,10 @@ const AUTHED = {
   [ACTIVITY_ROUTE]: { body: [] },
   "GET /api/chat/conversations": { body: [] },
   "GET /api/ai/settings": { body: AI_DEMO },
+  "GET /api/preferences": { body: { show_upcoming: false } },
 };
+/** Settings → "Show upcoming features" on (DEV-UX-02). */
+const UPCOMING = { ...AUTHED, "GET /api/preferences": { body: { show_upcoming: true } } };
 
 const UNAUTHORIZED = { status: 401, body: { detail: "Not authenticated" } };
 
@@ -133,7 +136,7 @@ describe("app shell", () => {
   });
 
   it("no longer marks the pages built in M2, M3 and M4 as coming later", async () => {
-    mockFetch(AUTHED);
+    mockFetch(UPCOMING);
     renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
     const built = [
@@ -146,20 +149,32 @@ describe("app shell", () => {
     expect(BUILT_MILESTONE).toBe(6);
     // still honest placeholders, numbered in the v2 order (D-V2-01)
     expect(within(nav).queryByRole("link", { name: /^Agent Chat/ })).not.toBeInTheDocument(); // the Chat home replaced it
-    expect(within(nav).getByRole("link", { name: /^AI Model Settings\s*M7$/ })).toBeInTheDocument();
+    expect(await within(nav).findByRole("link", { name: /^AI Model Settings\s*M7$/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /^Communication History\s*M9$/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /^Commerce Dashboard\s*M11$/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /^Integration Settings\s*M13$/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /^Backup & Restore\s*M12$/ })).toBeInTheDocument();
   });
 
-  it("lists every page in the sidebar: Chat, Control Room and More", async () => {
-    mockFetch(AUTHED);
+  it("hides every page that is not built yet by default (DEV-UX-02)", async () => {
+    const { callsTo } = mockFetch(AUTHED);
+    renderApp("/overview");
+    const nav = await screen.findByRole("navigation", { name: "Village pages" });
+    await waitFor(() => expect(callsTo("GET /api/preferences").length).toBeGreaterThan(0));
+    const built = ALL_PAGES.filter(isBuilt);
+    expect(within(nav).getAllByRole("link")).toHaveLength(built.length);
+    expect(within(nav).queryByRole("link", { name: /^AI Model Settings/ })).not.toBeInTheDocument();
+    expect(within(nav).queryByText(/^M\d+$/)).not.toBeInTheDocument(); // no "coming" badge at all
+    for (const page of built) expect(within(nav).getByRole("link", { name: page.label })).toBeInTheDocument();
+  });
+
+  it("with \"Show upcoming features\" on, lists every page: Chat, Control Room and More", async () => {
+    mockFetch(UPCOMING);
     renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
     expect(ALL_PAGES).toHaveLength(PAGE_COUNT);
     expect(new Set(ALL_PAGES.map((page) => page.path)).size).toBe(PAGE_COUNT);
-    expect(within(nav).getAllByRole("link")).toHaveLength(PAGE_COUNT);
+    await waitFor(() => expect(within(nav).getAllByRole("link")).toHaveLength(PAGE_COUNT));
     for (const page of ALL_PAGES) {
       expect(within(nav).getByRole("link", { name: new RegExp(`^${page.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s*M\\d+)?$`) })).toBeInTheDocument();
     }
@@ -167,13 +182,14 @@ describe("app shell", () => {
   });
 
   it("shows 'Coming in M<n>' with no data for pages that are not built", async () => {
-    const { callsTo, fetchMock } = mockFetch(AUTHED);
+    const { callsTo, fetchMock } = mockFetch(UPCOMING);
     const user = renderApp("/overview");
     const nav = await screen.findByRole("navigation", { name: "Village pages" });
 
     await waitFor(() => expect(callsTo("GET /api/health")).toHaveLength(2)); // the overview and the header's connection check
+    const link = await within(nav).findByRole("link", { name: /^AI Model Settings/ });
     const before = fetchMock.mock.calls.length;
-    await user.click(within(nav).getByRole("link", { name: /^AI Model Settings/ }));
+    await user.click(link);
     const main = screen.getByRole("main");
     expect(await within(main).findByRole("heading", { level: 1, name: "AI Model Settings" })).toBeInTheDocument();
     expect(within(main).getByText("Coming in M7")).toBeInTheDocument();

@@ -10,6 +10,7 @@ import { isPrecachable, renderServiceWorker } from "../../scripts/build-sw.mjs";
 import App from "../App";
 import { ConnectionIndicator, UpdateToast } from "../components/pwa";
 import { MOBILE_QUERY } from "../hooks";
+import { ALL_PAGES, isBuilt } from "../nav";
 import { announceUpdate, resetPwaForTests, type BeforeInstallPromptEvent } from "../pwa";
 import { SessionProvider } from "../session";
 import { DONE_TASK, HEALTH, STATS, USER, VILLAGE, makeTask, mockFetch, ACTIVITY_ROUTE, AI_DEMO } from "./helpers";
@@ -90,7 +91,7 @@ describe("mobile layout (390 px)", () => {
     const sheet = screen.getByRole("dialog", { name: "All pages" });
     expect(more).toHaveAttribute("aria-expanded", "true");
     const links = within(within(sheet).getByRole("navigation", { name: "Village pages" })).getAllByRole("link");
-    expect(links).toHaveLength(24); // every page of the village (Chat + the SPEC's pages without Agent Chat + Audit Log + Schedules)
+    expect(links).toHaveLength(ALL_PAGES.filter(isBuilt).length); // every built page (DEV-UX-02: upcoming ones hidden by default)
     for (const link of links) expect(link.className).toContain("min-h-11"); // 44 px touch targets
     expect(within(sheet).getByText("chairman")).toBeInTheDocument();
     expect(await within(sheet).findByTestId("ai-mode-badge")).toHaveTextContent("Demo");
