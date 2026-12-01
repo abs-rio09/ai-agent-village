@@ -5,11 +5,13 @@ What goes in (and nothing else):
     approvals        the number of pending requests
     agents           max 15 that are not disabled: name, role (and "paused")
     schedules        the next 5 runs that are not paused: name, when, for which agent
+    memories         DEV-M9-B: the owner's 5 newest personal memories (VILLAGE scope, written by the
+                     Chairman), each cut to 120 characters — no agent's or Upazila's memory
 
 Read-only: SELECTs only, no session writes. No secrets can be in it: it reads only the columns named
-above — never task input/output/description, approval arguments, agent instructions, memories,
+above — never task input/output/description, approval arguments, agent instructions, other memories,
 sessions, passwords or anything from data/.env. The chat is the Chairman's, who may see all of
-these on the Control Room pages; memories are not included at all.
+these on the Control Room pages.
 
 The block is kept under BUDGET_TOKENS (num_ctx is 2048 on an 8 GB PC): long names are cut and, if
 it is still too big, items are dropped from the end of the longest list ("… and N more").
@@ -38,6 +40,7 @@ BUDGET_TOKENS = 600
 TITLE_CHARS = 60
 NAME_CHARS = 40
 ROLE_CHARS = 40
+MEMORY_CHARS = 120
 
 STATUS_WORDS = {
     "QUEUED": "queued",
@@ -145,6 +148,15 @@ def _schedules(db: Session, now: datetime) -> _Section:
     return _Section(f"Next scheduled runs (times in {tz.key})", lines, len(upcoming))
 
 
+def _memories(db: Session) -> _Section:
+    """DEV-M9-B: the owner's newest personal memories (VILLAGE scope, written by the Chairman)."""
+    from app.remember import PERSONAL_LIMIT, newest_personal
+
+    rows = newest_personal(db, PERSONAL_LIMIT)
+    lines = [f"- {_cut(row.content, MEMORY_CHARS)}" for row in rows]
+    return _Section("The owner's personal memories (newest first)", lines, len(rows))
+
+
 def _pending_approvals(db: Session) -> int:
     return db.execute(select(func.count()).select_from(Approval).where(Approval.status == "PENDING")).scalar_one()
 
@@ -158,12 +170,12 @@ def village_facts(db: Session, now: datetime | None = None, budget: int = BUDGET
         f"Village facts (read from the village database just now, {now.replace(tzinfo=_UTC).astimezone(tz):%a %d %b %Y %H:%M} "
         f"{tz.key}; read-only):"
     )
-    sections = [_tasks(db, now), _agents(db), _schedules(db, now)]
+    sections = [_tasks(db, now), _agents(db), _schedules(db, now), _memories(db)]
     approvals = f"Pending approvals: {_pending_approvals(db)}."
     note = f"Due times are in {tz.key}; a task without “due” has no due date."
 
     def render() -> str:
-        return "\n".join([header, sections[0].render(), approvals, note, sections[1].render(), sections[2].render()])
+        return "\n".join([header, sections[0].render(), approvals, note, sections[1].render(), sections[2].render(), sections[3].render()])
 
     text = render()
     while estimate_tokens(text) > budget:

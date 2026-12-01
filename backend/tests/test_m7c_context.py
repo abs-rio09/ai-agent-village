@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from itertools import takewhile
 from pathlib import Path
 
 import pytest
@@ -70,7 +71,9 @@ def test_contents(api: TestClient) -> None:  # noqa: F811
     assert "Pending approvals: 1." in text
     assert "- Mina — Study Assistant" in text and "- Rafi — Gardener (paused)" in text
     assert "Old Bot" not in text  # disabled agents are left out
-    schedules = text.split("Next scheduled runs (times in Asia/Dhaka) (3):\n", 1)[1].splitlines()
+    after = text.split("Next scheduled runs (times in Asia/Dhaka) (3):\n", 1)[1].splitlines()
+    schedules = list(takewhile(lambda line: line.startswith("- "), after))
+    assert after[len(schedules)] == "The owner's personal memories (newest first): none."  # DEV-M9-B
     assert schedules == [  # soonest first, from 12:00 Dhaka
         "- Agent health check — next Mon 30 Nov 12:09 (every 10 minutes)",
         "- Plan tomorrow — next Mon 30 Nov 20:30 (every day at 20:30), agent: Mina",

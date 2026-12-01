@@ -67,6 +67,7 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
             "- `status` — open tasks and pending approvals, counted from the village database.\n"
             "- “what is due today?” / “… tomorrow?” — due reminders and tasks, from the village database.\n"
             "- `help` — this list.\n"
+            "- *remember that …* — saved to village memory (I see your five newest); *forget …* removes one after you say yes.\n"
             "- Start with *remind me*, *make*, *create*, *ask* or *do*, or write `@AgentName …`, to give "
             "work: it becomes a real Task.\n"
             "- Add a time to a reminder — “tomorrow at 9am”, “in 2 hours”, “on Friday at 5pm” — and it "
@@ -81,6 +82,7 @@ def help_text(brain: str = DEMO_PROVIDER) -> str:
         "- `status` — open tasks and pending approvals, counted from the village database.\n"
         "- “what is due today?” / “… tomorrow?” — due reminders and tasks, from the village database.\n"
         "- `help` — this list.\n"
+        "- *remember that …* — saved to village memory; *forget …* removes one after you say yes.\n"
         "- *remind me to … tomorrow at 9am* (or “in 2 hours”) — a reminder that alerts you at that time.\n"
         "- *remind me every day at 9pm to …* (or “every Monday at 8am”, “every 2 hours”) — a recurring reminder.\n\n"
         "Open questions get no real answer in Demo mode. A real AI brain comes in M7."
@@ -505,7 +507,13 @@ def _direct_task(db: Session, mention: Mention, text: str, username: str, conver
 
 
 def give_work(db: Session, text: str, username: str, conversation_id: int) -> Answer | None:
-    """A task for a work message, or the NOT DONE answer. None: the message is not work."""
+    """A task for a work message, or the NOT DONE answer. None: the message is not work.
+    "remember that …" / "forget …" / the "yes" to a forget question are handled first (DEV-M9-B)."""
+    from app import remember  # here: it imports app.audit, which needs the models only
+
+    kept = remember.handle(db, text, conversation_id, username)
+    if kept is not None:
+        return Answer(kept.text)
     mention = find_mention(db, text)
     if mention is not None:
         if mention.agent is not None:

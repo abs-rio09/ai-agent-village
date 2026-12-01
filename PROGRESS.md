@@ -1949,6 +1949,21 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   (overdue 1, open tasks 2, failed 0, approvals 0); three later restarts that day posted nothing
   more. Tests: `test_m9a_brief.py` (skip, once a day, off, time, new day). Not checked in a browser.
 
+- **DEV-M9-B — remember / forget.** New `app/remember.py`: "remember that …" / "remember: …" in
+  the chat → a **VILLAGE** memory written by the Chairman (audited, on the Memory page); customer
+  data (e-mail/phone) is refused with NOT DONE (the memory rules), nothing saved. The brain's
+  village facts now end with **the owner's 5 newest personal memories** (VILLAGE scope, written by
+  the Chairman; 120 chars each) inside the same 600-token budget; the persona says so and that it
+  cannot save/delete itself. "forget …" finds ONE matching personal memory by words and **asks**
+  ("Reply yes to delete it"); only "yes" in the same chat within 10 minutes deletes it (audited);
+  any other message keeps it; several matches → list, nothing asked. `help` mentions both.
+  Decision (reversible, see "Needs owner decision"): personal = VILLAGE scope, so every agent with
+  village-memory read access can read these notes. **Real check (scratch, real qwen2.5:1.5b):** "remember
+  that my NLP exam is on Friday 12 December at 10am" → memory #1; new chat "When is my NLP exam?" →
+  "Your NLP exam is scheduled for Friday, 12 December at 10:00 AM." (1.98 s, from the facts);
+  "forget my NLP exam" → asked; "yes" → deleted; "When is my NLP exam?" → "I don't see that in
+  the village." Tests: `test_m9b_remember.py`.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 
