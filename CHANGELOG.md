@@ -13,6 +13,7 @@ One line per piece of work. The details, tests and known limits of each are in
 - **DEV-M9-A** — daily brief at 08:00 (changeable, can be off) as one chat card: due today, overdue, open, failed since yesterday, approvals; never twice a day.
 - **DEV-M9-B** — "remember that …" saves a personal memory the AI brain can see (5 newest); "forget …" deletes one after a "yes".
 - **DEV-M9-C** — 👍/👎 on answers and agent results, feature ideas ("idea: …"), Settings → Export feedback + ideas (.md); migration 0016.
+- **DEV-QA-02** — 10 real-work prompts with qwen2.5:1.5b (`docs/QA-chat.md`); fix: STATUS lines anywhere in an agent's answer are removed and judged.
 
 ## 2026-12-01 / 2026-12-02 (DEV-NIGHT-02, overnight)
 

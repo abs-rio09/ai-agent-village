@@ -1975,6 +1975,16 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   (with the owner's question) and the idea. The buttons were **not clicked in a browser** (Vitest
   only). Tests: `test_m9c_feedback.py`, `feedback.test.tsx`.
 
+- **DEV-QA-02 — real-work QA.** 10 prompts (notes, e-mail draft, routed week plan, two recurring
+  reminders, an unclear repeat, remember, a memory question, forget + yes, a real failure + Retry)
+  run on the scratch server with **real qwen2.5:1.5b** → `docs/QA-chat.md` ("Chat QA 2"). **Bug
+  found + fixed:** the model put its `STATUS:` line first or wrote two, so it stayed in the result
+  and the report said DONE; now every STATUS line is removed wherever it is, the most cautious claim
+  wins, and a "NOT DONE" with a real result (≥ 200 chars) is PARTLY DONE (not thrown away).
+  **10/10 correct after the fix** (2 wrong before). Not fixed: the model sometimes invents details
+  (school subjects in a week plan); agent work takes 10–40 s. pytest 706 passed + 1 skipped,
+  Vitest 291, build OK.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 
@@ -1991,6 +2001,16 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
 4. **"What tasks are open?" by rule?** (DEV-QA-01) qwen2.5:1.5b sometimes answers only "There are 3
    open tasks" without the list. A rule answer would be exact and instant (like `status` and the new
    "what is due today?"), but the model would no longer phrase it. Kept as a model answer for now.
+
+5. **Agent work: one switch?** (DEV-WORK-01, D-WORK-01) With Settings → AI brain on Ollama, EVERY agent
+   writes its results with the local model; there is no per-agent choice (the `provider` field of an
+   agent is not used for it). Keep one switch, or add a per-agent setting?
+6. **Personal memories in VILLAGE scope** (DEV-M9-B, D-M9B-01): "remember that …" goes to village
+   memory, which agents with village-memory read access can also read. Keep, or a separate
+   "owner only" scope (needs a migration)?
+7. **Daily brief in its own chat** "Daily brief" (DEV-M9-A, D-M9A-01) — or in the newest chat?
+8. **Recurring reminder occurrences** (DEV-WORK-03): a fired occurrence that is not marked done is
+   CANCELLED when the next one comes (so open tasks do not pile up). OK, or keep them all open?
 
 Answered (kept as a record; details in `docs/DECISIONS.md`):
 - D-AI-01 → revised 2026-11-30: **Ollama** local brain (the M7-A cloud brain removed).
@@ -2091,6 +2111,10 @@ Answered (kept as a record; details in `docs/DECISIONS.md`):
   can be told apart, but a filter by `agent_id` shows both.
 - A refused tool call fails the whole task. That is right for Demo Mode; a real AI provider
   (M9) should get the refusal back and may continue.
+- **Flaky under load (DEV-LONG-01):** Vitest `pwa.test.tsx` › "install hint … installs on request"
+  failed once while backend tests ran at the same time; 3 reruns alone passed. Not fixed (timing).
+- The live village serves `frontend/dist`: every `npm run build` during a run changes the live UI
+  before its backend is restarted (as in earlier night runs). Fixed by the restart at the end.
 - Starlette prints a deprecation warning that its TestClient will prefer `httpx2` over `httpx`;
   harmless today.
 

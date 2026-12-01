@@ -15,9 +15,11 @@ app.tools.call_tool, as for every provider.
 
 Every result ends with a report the SYSTEM writes (ASSISTANT.md §5, Strict mode):
   DONE        — the model wrote a result and it is saved as the task's output;
-  PARTLY DONE — the model said so, or its answer was cut at the length limit;
-  NOT DONE    — the model said it cannot do it (the task FAILS with that reason), or Ollama
-                failed (the task FAILS with the plain-words reason).
+  PARTLY DONE — the model said so, or its answer was cut at the length limit, or it said
+                "not done" but still wrote a real result (≥ 200 characters: kept, not thrown away);
+  NOT DONE    — the model said it cannot do it and wrote little (the task FAILS with that reason),
+                or Ollama failed (the task FAILS with the plain-words reason).
+Every "STATUS:" line is taken out of the result, wherever the model put it (DEV-QA-02).
 The model's own words never make a task DONE: only a saved, non-empty result does.
 """
 
@@ -43,6 +45,8 @@ TIMEOUT_SECONDS = 120.0
 # role prompt + request must leave room for the 700-token answer in num_ctx 2048).
 REQUEST_CHARS = 2400
 INSTRUCTIONS_CHARS = 900
+# A "NOT DONE" with at least this much written is kept as PARTLY DONE (the result is not thrown away).
+SUBSTANTIAL_CHARS = 200
 
 Outcome = Literal["DONE", "PARTLY DONE", "NOT DONE"]
 
@@ -95,25 +99,38 @@ def task_message(task: TaskContext) -> str:
 
 
 def split_status(text: str) -> tuple[str, Outcome | None, str]:
-    """(the result without the model's STATUS line, the model's claim or None, its reason)."""
-    lines = text.rstrip().splitlines()
-    for index in range(len(lines) - 1, max(-1, len(lines) - 4), -1):  # the last 3 lines
-        match = _STATUS_LINE.match(lines[index].strip())
-        if match:
-            word = match.group(1).lower()
-            claim: Outcome = "NOT DONE" if word == "not done" else "PARTLY DONE" if "part" in word else "DONE"
-            reason = match.group(2).strip(" *_`.")
-            body = "\n".join(lines[:index] + lines[index + 1 :]).strip()
-            return body, claim, reason
-    return text.strip(), None, ""
+    """(the result without ANY "STATUS:" line, the combined claim or None, the reasons).
+
+    A small model does not always end with one status line: it may put it first, or write several
+    (DEV-QA-02). Every status line is taken out; the claim is the most cautious one (NOT DONE >
+    PARTLY DONE > DONE) and the reasons of the not-done ones are joined."""
+    kept: list[str] = []
+    claims: list[tuple[Outcome, str]] = []
+    for line in text.strip().splitlines():
+        match = _STATUS_LINE.match(line.strip())
+        if match is None:
+            kept.append(line)
+            continue
+        word = match.group(1).lower()
+        claim: Outcome = "NOT DONE" if word == "not done" else "PARTLY DONE" if "part" in word else "DONE"
+        claims.append((claim, match.group(2).strip(" *_`.")))
+    body = "\n".join(kept).strip()
+    if not claims:
+        return body, None, ""
+    found = {claim for claim, _ in claims}
+    combined: Outcome = "NOT DONE" if "NOT DONE" in found else "PARTLY DONE" if "PARTLY DONE" in found else "DONE"
+    reasons = list(dict.fromkeys(reason for claim, reason in claims if claim != "DONE" and reason))
+    return body, combined, "; ".join(reasons)
 
 
 def report(body: str, claim: Outcome | None, reason: str, cut: bool, agent_name: str, model: str) -> tuple[str, Outcome, str]:
     """The system's report under the result. (full text, outcome, reason)."""
     who = f"{agent_name} (local model {model})"
-    if claim == "NOT DONE":
+    if claim == "NOT DONE" and len(body) < SUBSTANTIAL_CHARS:
         why = reason or "the model did not say why"
         return body, "NOT DONE", why
+    if claim == "NOT DONE":  # it says "not done" but wrote a real result anyway: keep it, say what is missing
+        claim = "PARTLY DONE"
     if cut:
         why = f"the answer reached the length limit (~{NUM_PREDICT} tokens) and was cut off"
         if claim == "PARTLY DONE" and reason:

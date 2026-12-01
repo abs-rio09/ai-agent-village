@@ -293,3 +293,5 @@ Choices made while switching D-AI-01 to Ollama (nothing here changes a fixed dec
   facts budget). "forget …" asks and deletes only after "yes" in the same chat within 10 minutes.
 - **D-M9C-01 — Feedback table (0016):** one rating per answer/task, ideas without a target; no foreign
   keys (feedback outlives what it rates). Export = one Markdown file for Claude Code.
+- **D-QA02-01 — Status lines from a small model:** every "STATUS:" line is removed wherever it is;
+  the most cautious claim counts; "NOT DONE" with ≥ 200 characters of result is PARTLY DONE.

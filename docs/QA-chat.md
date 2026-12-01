@@ -61,3 +61,40 @@ First run (same village, before the fix): **"Which reminders are due tomorrow?"*
   decision" in PROGRESS.md.
 - "How many approvals are pending?" is answered by the `status` rule (the word "approvals"), i.e. with the whole
   status block, not one sentence. Correct, slightly more than asked.
+
+# Chat QA 2 — real work (DEV-QA-02)
+
+Run by the assistant on 2026-12-01 (DEV-LONG-01, owner away) on a **scratch server** (port 8041, own database;
+the live village was not used), chat brain **Ollama · qwen2.5:1.5b**, one agent **Mina** (Study Assistant,
+Study Upazila). Each prompt in a new chat unless noted. *Seconds* = until the chat's `done` event; for work, the
+time until the task finished is given too. Answers/results are shortened (⏎ = line break).
+
+| # | Prompt | Badge | What happened | Correct | Seconds |
+|---|---|---|---|---|---|
+| 1 | @Mina make short revision notes on tokenization for my NLP exam | rules → Mina (Ollama) | Task #13 SUCCEEDED; Markdown notes (intro, types, challenges). **Bug:** the model wrote `**STATUS: PARTLY DONE**` as the FIRST line; it stayed in the result. After the fix (rerun, task #17): notes, no STATUS line, "**DONE** — Mina (local model qwen2.5:1.5b) wrote the result above…" | **after the fix** — content is usable but loose in places ("phonetic tokenization") | 0.36; task 28 s (rerun 26 s) |
+| 2 | @Mina write an email draft to my teacher asking for a 2-day extension for the NLP assignment | rules → Mina (Ollama) | Task #14 SUCCEEDED: "Subject: Request for Extension for the NLP Assignment ⏎ Dear [Teacher's Name], … due on [Due Date] …" — a draft with placeholders; nothing sent (no tool asked). | **yes** | 0.37; task 10 s |
+| 3 | make a week plan for my exam revision | rules → routed by keyword (exam, revision) to Mina | Task #15 SUCCEEDED. **Bug:** the model started with "STATUS: PARTLY DONE: … ⏎ STATUS: NOT DONE: …" and then wrote a full plan; the system reported **DONE**. After the fix (rerun, task #18): plan, no STATUS lines, DONE. | **after the fix** — but the model **invented** subjects ("Math, English, History, Science") although the rules say not to (model limit, not fixed) | 0.39; task 38 s (rerun 28 s) |
+| 4 | remind me every day at 9pm to review my flashcards | rules | "A **recurring reminder** was created: **review my flashcards**, every day at 21:00 (Asia/Dhaka). The first one is due Tue 01 Dec, 21:00 …" | **yes** | 0.43 |
+| 5 | every 2 hours stand up and stretch | rules | Recurring reminder "stand up and stretch", every 2 hours, first due 12:48 (now + 2 h). | **yes** | 0.43 |
+| 6 | remind me every day to drink water | rules | "**NOT DONE** — no recurring reminder was created. “every day” needs a time, for example “at 9pm” … I did not guess one." | **yes** | 0.35 |
+| 7 | remember that my NLP exam is on Friday 12 December at 10am | rules | "Saved to **village memory** (memory #1) …" | **yes** | 0.29 |
+| 8 | When is my NLP exam? | ollama | "Your NLP exam is scheduled for Friday, 12 December at 10:00 AM." (from the personal memories in the facts) | **yes** | 4.44 |
+| 9 | forget my NLP exam → yes (same chat) | rules | "Forget memory #1 “my NLP exam …”? Reply **yes** …" → "**DONE** — memory #1 … was deleted." A new chat "When is my NLP exam?" then got "I don't see that in the village." (earlier run) | **yes** | 0.19 / 0.12 |
+| 10 | Retry: model set to a missing one, "@Mina make a to-do list for tomorrow", model set back, Retry | rules → Mina | Task #20 FAILED at once: "NOT DONE — The model 'qwen-missing:0.5b' is not pulled in Ollama …". `POST /api/tasks/20/retry` → task #21 (retry_of 20, attempt 2) SUCCEEDED in 22 s: a to-do list + "**PARTLY DONE** … Not done: Need to gather specific details like homework assignments…". #20 stays FAILED with `retried_as` 21. | **yes** | 0.35; retry 22 s |
+
+**Result:** 10 of 10 behave correctly **after the fix**; 2 were wrong before it (#1, #3).
+
+## Bug found and fixed in this task
+
+The 1.5B model does not reliably put its `STATUS:` line last: it put it first (#1) or wrote two (#3, "PARTLY DONE"
+and "NOT DONE", then a whole plan). The parser only looked at the last three lines, so the line stayed in the
+result and the system's report said DONE. Fix (`app/ai/work.py` `split_status` / `report`): every STATUS line is
+taken out wherever it is; the claim is the most cautious one (NOT DONE > PARTLY DONE > DONE) with the reasons
+joined; a "NOT DONE" with a real result (≥ 200 characters) is reported as **PARTLY DONE** instead of failing the
+task. Tests: `backend/tests/test_work01.py` (two new cases + one end-to-end test).
+
+## Not fixed (model limits)
+
+- The model sometimes invents details it was told not to (#3: school subjects). The result says "Nobody checked it
+  yet"; a bigger model would do better (owner's call: RAM).
+- Agent work takes 10–40 s on this CPU and the single task queue waits for it.

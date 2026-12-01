@@ -68,6 +68,9 @@ def test_body_keeps_the_light_limits() -> None:
         ("Plan\n**STATUS: PARTLY DONE: no dates given**", "PARTLY DONE", "no dates given"),
         ("Sorry\nStatus: not done — I need the exam date.", "NOT DONE", "I need the exam date"),
         ("Plan without a status line", None, ""),
+        # DEV-QA-02: a small model may put the line first, or write several
+        ("**STATUS: PARTLY DONE**\n\n# Notes\n- one", "PARTLY DONE", ""),
+        ("STATUS: PARTLY DONE: no date\n\nSTATUS: NOT DONE: no subjects\n\n# Plan", "NOT DONE", "no date; no subjects"),
     ],
 )
 def test_split_status(text: str, claim: str | None, reason: str) -> None:
@@ -85,6 +88,16 @@ def test_done_result_is_saved_with_the_system_report(api: TestClient, monkeypatc
     sent = fake.body()
     assert sent["messages"][0]["role"] == "system" and "You are Mina" in sent["messages"][0]["content"]
     assert sent["messages"][1]["content"] == "Task: make a week plan for maths"
+
+
+def test_not_done_with_a_real_result_is_partly_done(api: TestClient, monkeypatch: pytest.MonkeyPatch, mina: dict[str, Any]) -> None:  # noqa: F811
+    turn_on(api)
+    plan = "## Week plan\n" + "- Monday: revise chapter one and do the practice questions\n" * 6
+    use(monkeypatch, answers(f"STATUS: NOT DONE: no exam subjects given\n\n{plan}"))
+    task = direct(api, mina, "make a week plan for my exams")
+    assert task["status"] == "SUCCEEDED"
+    assert task["output"].startswith("## Week plan") and "STATUS" not in task["output"]
+    assert "**PARTLY DONE**" in task["output"] and "no exam subjects given" in task["output"]
 
 
 def test_cut_answer_is_partly_done(api: TestClient, monkeypatch: pytest.MonkeyPatch, mina: dict[str, Any]) -> None:  # noqa: F811
