@@ -13,11 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import task_runner  # the module, not its names: task_runner imports this package too
+from app import audit, task_runner  # the module, not its names: task_runner imports this package too
 from app.db import as_utc, get_session, utcnow
-from app.models import Agent, AgentMessage, AgentTemplate, Approval, Task
+from app.models import Agent, AgentMessage, AgentTemplate, Approval, ChatMessage, Conversation, Task
 from app.security import AuthContext, current_auth
-from app.task_status import ACTIVE, ASSIGNED, CANCELLED, QUEUED, RUNNING, SUCCEEDED, TERMINAL
+from app.task_status import ACTIVE, ASSIGNED, CANCELLED, FAILED, QUEUED, RUNNING, SUCCEEDED, TERMINAL
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -361,5 +361,80 @@ def snooze(task_id: int, body: SnoozeIn | None = None, db: Session = Depends(get
     task.due_at = now + timedelta(minutes=(body or SnoozeIn()).minutes)
     task.reminded_at = None
     task.updated_at = now
+    db.commit()
+    return _detail(db, task)
+
+
+# ---------------------------------------------------------------- retry (DEV-WORK-04)
+
+RETRY_KINDS = ("request", "direct", "scheduled")
+# input keys of one attempt that must not be carried into the next one
+_ATTEMPT_KEYS = ("routing", "worked_by", "work_seconds", "retried_as", "run_key")
+
+
+@router.post("/{task_id}/retry", response_model=TaskDetail, status_code=status.HTTP_201_CREATED)
+def retry_task(task_id: int, auth: AuthContext = Depends(current_auth), db: Session = Depends(get_session)) -> TaskDetail:
+    """A FAILED task of the Chairman is tried again: a NEW task with the same input (a new attempt,
+    linked both ways: input.retry_of on the new one, input.retried_as on the old one). The old task
+    stays FAILED with its reason. A request is routed again; a direct or scheduled task goes to the
+    same agent. When the old task came from a chat, the new task's card is posted there too."""
+    old = _get_task(db, task_id)
+    if old.status != FAILED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Only a FAILED task can be retried; this one is {old.status}.")
+    if old.parent_task_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This task was handed on by an agent. Retry the request it belongs to (task #{old.parent_task_id}).",
+        )
+    if old.kind not in RETRY_KINDS:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a request, an @agent task or a scheduled task can be retried.")
+    before = old.input or {}
+    if isinstance(before.get("retried_as"), int) and db.get(Task, before["retried_as"]) is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"This task was already retried as task #{before['retried_as']}.")
+    agent_id = old.assigned_agent_id if old.kind != "request" else None
+    if agent_id is not None:
+        agent = db.get(Agent, agent_id)
+        if agent is None or agent.lifecycle != "active":
+            state = "gone" if agent is None else agent.lifecycle
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Its agent is {state}, so a retry would fail the same way. Activate the agent first, or send the request again.",
+            )
+    attempt = int(before.get("attempt", 1)) + 1
+    task = Task(
+        title=old.title,
+        description=old.description,
+        created_by=auth.user.username,
+        kind=old.kind,
+        priority=old.priority,
+        assigned_agent_id=agent_id,
+        input={**{key: value for key, value in before.items() if key not in _ATTEMPT_KEYS}, "retry_of": old.id, "attempt": attempt},
+        status=QUEUED if agent_id is None else ASSIGNED,
+    )
+    db.add(task)
+    db.flush()
+    old.input = {**before, "retried_as": task.id}
+    conversation_id = before.get("conversation_id")
+    conversation = db.get(Conversation, conversation_id) if isinstance(conversation_id, int) else None
+    if conversation is not None:
+        db.add(
+            ChatMessage(
+                conversation_id=conversation.id,
+                role="assistant",
+                content=f"🔁 **Retry** of task #{old.id} (attempt {attempt}): task **#{task.id}**, same request. The card below shows its real status.",
+                provider="rules",
+                agent_id=agent_id,
+                task_id=task.id,
+            )
+        )
+        conversation.updated_at = utcnow()
+    audit.record(
+        db,
+        "task.retried",
+        actor=audit.chairman(auth.user.username),
+        task_id=task.id,
+        summary=f"Task #{old.id} '{old.title}' retried as task #{task.id} (attempt {attempt}).",
+        details={"retry_of": old.id, "attempt": attempt},
+    )
     db.commit()
     return _detail(db, task)

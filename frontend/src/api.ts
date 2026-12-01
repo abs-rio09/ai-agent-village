@@ -1026,6 +1026,8 @@ export const api = {
   createTask: (input: { title: string; description: string; priority: TaskPriority }) =>
     request<Task>("POST", "/api/tasks", input),
   cancelTask: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/cancel`),
+  /** DEV-WORK-04: a new attempt of a FAILED task (same input, linked to the old one). */
+  retryTask: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/retry`),
   markTaskDone: (id: number) => request<TaskDetail>("POST", `/api/tasks/${id}/done`),
   snoozeTask: (id: number, minutes = 10) => request<TaskDetail>("POST", `/api/tasks/${id}/snooze`, { minutes }),
   firedReminders: () => request<FiredReminder[]>("GET", "/api/tasks/reminders"),

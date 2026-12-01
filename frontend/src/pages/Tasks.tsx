@@ -1,9 +1,9 @@
-import { ArrowLeft, Ban, CheckCircle2, Send, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, RotateCcw, Send, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api, errorMessage, isHeldOpen, type AgentMessage, type Routing, type Task, type TaskDetail, type TaskPriority } from "../api";
-import { ResultActions, TaskResult, isKeepable } from "../components/TaskResult";
+import { ResultActions, TaskResult, canRetry, failureReason, isKeepable, retryLinks } from "../components/TaskResult";
 import { TaskStatusBadge, formatTime, isActiveStatus } from "../components/agents";
 import { RobotAvatar, robotRoleFor, type Activity } from "../components/robots";
 import { PageHeader, plural } from "../components/org";
@@ -132,8 +132,22 @@ interface DetailProps {
 }
 
 function TaskDetailPanel({ task, timezone, onCancel, onDone }: DetailProps) {
-  const [busy, setBusy] = useState<"cancel" | "done" | null>(null);
+  const [busy, setBusy] = useState<"cancel" | "done" | "retry" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+
+  async function retry() {
+    setBusy("retry");
+    setError(null);
+    try {
+      const next = await api.retryTask(task.id);
+      void navigate(`/tasks?id=${next.id}`);
+    } catch (cause) {
+      setError(errorMessage(cause, "The task could not be retried."));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function act(which: "cancel" | "done") {
     setBusy(which);
@@ -160,6 +174,11 @@ function TaskDetailPanel({ task, timezone, onCancel, onDone }: DetailProps) {
           {isHeldOpen(task) && (
             <Button size="sm" busy={busy === "done"} disabled={busy !== null} icon={<CheckCircle2 size={14} aria-hidden="true" />} onClick={() => void act("done")}>
               Mark done
+            </Button>
+          )}
+          {canRetry(task) && (
+            <Button size="sm" busy={busy === "retry"} disabled={busy !== null} icon={<RotateCcw size={14} aria-hidden="true" />} onClick={() => void retry()}>
+              Retry
             </Button>
           )}
           {isActiveStatus(task.status) && (
@@ -190,6 +209,34 @@ function TaskDetailPanel({ task, timezone, onCancel, onDone }: DetailProps) {
       </dl>
 
       <RoutingResult task={task} />
+
+      {(retryLinks(task).retryOf !== null || retryLinks(task).retriedAs !== null) && (
+        <p className="text-sm text-mist-300">
+          {retryLinks(task).retryOf !== null && (
+            <>
+              Retry of{" "}
+              <Link to={`/tasks?id=${retryLinks(task).retryOf}`} className="text-river-300 hover:underline">
+                task #{retryLinks(task).retryOf}
+              </Link>
+              {retryLinks(task).retriedAs !== null && " · "}
+            </>
+          )}
+          {retryLinks(task).retriedAs !== null && (
+            <>
+              Retried as{" "}
+              <Link to={`/tasks?id=${retryLinks(task).retriedAs}`} className="text-river-300 hover:underline">
+                task #{retryLinks(task).retriedAs}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+
+      {task.status === "FAILED" && (
+        <p data-testid="failure-reason" className="text-sm font-medium text-clay-300">
+          Why it failed: {failureReason(task)}
+        </p>
+      )}
 
       {task.error && (
         <div>

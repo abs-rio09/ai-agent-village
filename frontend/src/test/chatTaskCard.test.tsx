@@ -166,3 +166,32 @@ describe("Chat task card — keep the result (DEV-WORK-02)", () => {
     click.mockRestore();
   });
 });
+
+describe("Chat task card — failed tasks (DEV-WORK-04)", () => {
+  const mina = { id: 7, display_name: "Mina", role: "Study Assistant", avatar_key: "student", is_central_manager: false };
+
+  it("shows the delegated agent's reason in one line and retries the request", async () => {
+    const child = makeTask({ id: 5, kind: "delegated", status: "FAILED", parent_task_id: 4, assigned_agent: mina, error: "NOT DONE — Ollama is not running on this PC (nothing answers on 127.0.0.1:11434).\nmore" });
+    const failed = { ...held(), kind: "request", status: "FAILED" as const, error: "None of the delegated tasks succeeded: task #5 FAILED (NOT DONE — …)", children: [child] };
+    const routes: Parameters<typeof mockFetch>[0] = {
+      "GET /api/tasks/4": { body: failed },
+      "POST /api/tasks/4/retry": () => {
+        routes["GET /api/tasks/4"] = { body: { ...failed, input: { retried_as: 9 } } };
+        return { status: 201, body: { ...failed, id: 9, status: "QUEUED" } };
+      },
+    };
+    const { callsTo } = mockFetch(routes);
+    const user = renderCard();
+    expect(await screen.findByTestId("failure-reason")).toHaveTextContent(/^NOT DONE — Ollama is not running on this PC \(nothing answers on 127\.0\.0\.1:11434\)\.$/);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("link", { name: "Retried as #9" })).toHaveAttribute("href", "/tasks?id=9");
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument(); // once
+    expect(callsTo("POST /api/tasks/4/retry")).toHaveLength(1);
+  });
+
+  it("a new attempt says which task it retries", async () => {
+    mockFetch({ "GET /api/tasks/4": { body: { ...held(), kind: "direct", status: "RUNNING", assigned_agent: mina, input: { retry_of: 3, attempt: 2 } } } });
+    renderCard();
+    expect(await screen.findByText("Retry of task #3")).toBeInTheDocument();
+  });
+});

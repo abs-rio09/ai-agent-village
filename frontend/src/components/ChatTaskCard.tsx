@@ -2,14 +2,14 @@
 // Center, and — when the task waits for the Chairman — Approve / Reject through the normal
 // approvals API (the same permission checks as the Approval Center; nothing is bypassed).
 
-import { ExternalLink, ShieldCheck } from "lucide-react";
+import { ExternalLink, RotateCcw, ShieldCheck } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
 
 import { api, errorMessage, isHeldOpen, type Approval, type TaskDetail } from "../api";
 import { useLive } from "../live";
 import { TaskStatusBadge, formatTime, isActiveStatus } from "./agents";
-import { TaskResult } from "./TaskResult";
+import { TaskResult, canRetry, failureReason, retryLinks } from "./TaskResult";
 import { Button } from "./ui";
 
 /** Who works on the task: the agent(s) the Central Manager delegated to, else its own agent. */
@@ -27,7 +27,7 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
-  const [acting, setActing] = useState<"done" | "snooze" | "cancel" | null>(null);
+  const [acting, setActing] = useState<"done" | "snooze" | "cancel" | "retry" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +62,19 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
     setError(null);
     try {
       await (action === "done" ? api.markTaskDone(taskId) : action === "snooze" ? api.snoozeTask(taskId, 10) : api.cancelTask(taskId));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      await load();
+      setActing(null);
+    }
+  }
+
+  async function retry() {
+    setActing("retry");
+    setError(null);
+    try {
+      await api.retryTask(taskId); // the new attempt gets its own card in the chat (posted by the server)
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -109,7 +122,24 @@ export function ChatTaskCard({ taskId }: { taskId: number }) {
               </Button>
             </div>
           )}
-          {task.status === "FAILED" && task.error && <p className="mt-1 text-xs text-clay-300">{task.error}</p>}
+          {task.status === "FAILED" && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <p data-testid="failure-reason" className="min-w-0 flex-1 text-xs text-clay-300">
+                {failureReason(task)}
+              </p>
+              {canRetry(task) && (
+                <Button size="sm" busy={acting === "retry"} disabled={acting !== null} icon={<RotateCcw size={13} aria-hidden="true" />} onClick={() => void retry()}>
+                  Retry
+                </Button>
+              )}
+              {retryLinks(task).retriedAs !== null && (
+                <Link to={`/tasks?id=${retryLinks(task).retriedAs}`} className="text-xs text-river-300 hover:underline">
+                  Retried as #{retryLinks(task).retriedAs}
+                </Link>
+              )}
+            </div>
+          )}
+          {retryLinks(task).retryOf !== null && <p className="mt-0.5 text-[11px] text-mist-500">Retry of task #{retryLinks(task).retryOf}</p>}
           <TaskResult task={task} />
           {approval && approval.status === "PENDING" && (
             <div data-testid="chat-approval" className="mt-2 rounded-lg border border-lantern-400/40 bg-lantern-400/5 p-2.5">

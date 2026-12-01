@@ -1919,6 +1919,23 @@ Unattended run, 2026-12-01, owner away. One task per commit, in the owner's orde
   685 passed + 1 skipped (with WORK-04 in the tree, its route list fixed after), Vitest 285, build OK.
   Not checked in a browser.
 
+- **DEV-WORK-04 — failed tasks: reason + Retry.** `POST /api/tasks/{id}/retry` (FAILED top-level
+  request / @agent / scheduled task only; once per task; refused while its agent is paused or gone):
+  a **new** task with the same title, description and input (attempt n+1), linked both ways
+  (`input.retry_of` on the new one, `input.retried_as` on the old one, which stays FAILED with its
+  reason); a request is routed again (an old AI pick is not reused), a direct/scheduled task goes
+  to the same agent; when the old task came from a chat, the new card is posted there
+  ("🔁 Retry of task #N"); audited `task.retried`. Chat card + Task Center: a **one-line reason**
+  (for a request whose delegated task failed: the agent's own reason, not "None of the delegated
+  tasks succeeded …"), a **Retry** button, "Retried as #N" / "Retry of task #N" links.
+  Vitest 287, build OK; pytest (WORK-04 tests 5/5; full suite in the DEV-WORK-03 run, route list
+  fixed after). Not checked in a browser.
+  **DEV-WORK-03 downtime check (scratch, real APScheduler):** the village was stopped 04:21–04:25:10 UTC across
+  the 04:24:44 occurrence → after the start exactly ONE occurrence (#9, due 04:24:44) was created and
+  fired at 04:26:14 (the card says "shown late"); #8 (fired, not done) → CANCELLED with the reason;
+  a second restart at 04:26:35 created and fired nothing new. 3 reminder posts in the chat for 3
+  occurrences.
+
 ## In progress
 - Nothing half-done. DEV-NIGHT-02 is committed and pushed.
 

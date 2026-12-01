@@ -28,6 +28,28 @@ export function resultTask(task: TaskDetail): TaskDetail | Task | null {
   return task.output ? task : null;
 }
 
+const REASON_MAX = 180;
+
+/** DEV-WORK-04: why a task failed, in one line. For a request whose delegated task failed, the
+ * delegated task's own reason (not "None of the delegated tasks succeeded: …"). */
+export function failureReason(task: TaskDetail): string | null {
+  if (task.status !== "FAILED") return null;
+  const child = task.children.find((item) => item.status === "FAILED" && item.error);
+  const raw = (task.error?.startsWith("None of the delegated tasks succeeded") && child?.error) || task.error || "No reason was recorded.";
+  const line = raw.split("\n")[0]!.replace(/\s+/g, " ").trim();
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1).trimEnd()}…` : line;
+}
+
+/** The task this one was retried as / is a retry of (input.retried_as / input.retry_of). */
+export function retryLinks(task: Task): { retriedAs: number | null; retryOf: number | null } {
+  const value = (key: string) => (typeof task.input?.[key] === "number" ? (task.input[key] as number) : null);
+  return { retriedAs: value("retried_as"), retryOf: value("retry_of") };
+}
+
+export function canRetry(task: Task): boolean {
+  return task.status === "FAILED" && task.parent_task_id === null && ["request", "direct", "scheduled"].includes(task.kind ?? "request") && retryLinks(task).retriedAs === null;
+}
+
 /** True when a task's own output is a finished result worth keeping (not a held or system task). */
 export function isKeepable(task: Task): boolean {
   return task.status === "SUCCEEDED" && Boolean(task.output) && !HELD.includes(task.kind ?? "") && !SYSTEM_KINDS.includes(task.kind ?? "");

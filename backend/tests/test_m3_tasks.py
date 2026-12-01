@@ -888,6 +888,7 @@ TASK_ROUTES = {
     ("POST", "/api/tasks/{task_id}/done"),  # DEV-TASK-01
     ("GET", "/api/tasks/reminders"),  # DEV-TASK-02
     ("POST", "/api/tasks/{task_id}/snooze"),  # DEV-TASK-02
+    ("POST", "/api/tasks/{task_id}/retry"),  # DEV-WORK-04
 }
 
 
